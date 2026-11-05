@@ -40,10 +40,12 @@ later with `schemgen convert --config out/NAME/project.yaml`. **Also copy to Min
 default) copies the schematic into your schematics folder too (`export.install_dir` in your config,
 shown under the button); an existing file of the same name is left alone unless `install_force: true`.
 three.js is bundled, so the studio and `viewer.html` work offline and with ad blockers on.
-The 3D view (studio and `viewer.html`) draws the build the way Minecraft does: the real block
+The 3D view (studio and `viewer.html`) and the PNG previews in `out/NAME/png/` (iso, top, sides,
+slices) all draw the build the way Minecraft does: the real block
 textures, the game's face brightness (top 1.0, north/south 0.8, east/west 0.6, bottom 0.5) and
 smooth-lighting corner shadows, 70° field of view, daytime sky. Untick **Minecraft textures** to
 see flat average colours instead (useful for judging the colour match, not what you will get).
+For the PNGs the same switch is `--render-colours block` (flat) or `voxel` (the model's own colours).
 
 ## Your settings file
 

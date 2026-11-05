@@ -16,7 +16,8 @@ one record per *visible* block face and the page draws it the way Minecraft's re
   `axis=z`, `axis=x` swaps the end faces to east/west, and side grain is rotated accordingly.
 
 `face_payload()` builds the arrays (base64) and `MESH_JS` is the shared page code that turns
-them into three.js meshes.
+them into three.js meshes. Textures, pillar axes, culling and AO come from `render`, so the PNG
+previews and the 3D view always agree.
 """
 
 from __future__ import annotations
@@ -26,75 +27,22 @@ from typing import Any
 
 import numpy as np
 
-from ._types import I64, AnyArray, BoolArray
+from ._types import I64, AnyArray
 from .atlas import FACE_NAMES, Atlas
 from .blockgrid import BlockGrid
-from .constants import TRANSPARENT_BLOCKS
-from .exporters.blockstate import parse_block_state
-from .render import corner_ao, face_colour_table
+from .render import (
+    FACE_DIRS,
+    FACE_FRAME,
+    corner_ao,
+    face_colour_table,
+    face_visible,
+    occupancy,
+    palette_face_textures,
+    texture_stack,
+)
 
-# Vanilla block-face brightness (net.minecraft.client.renderer: getShade for each Direction).
-MC_FACE_SHADE = {"up": 1.0, "down": 0.5, "north": 0.8, "south": 0.8, "east": 0.6, "west": 0.6}
-
-# Face geometry, viewed from outside the block: `o` = texture top-left corner, `u` = texture
-# right, `v` = texture down (unit vectors). Side faces are upright; `up` has its texture top to
-# the north, `down` to the south (as in vanilla's default UVs).
-_FACE_FRAME: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]] = {
-    "up": ((0, 1, 0), (1, 0, 0), (0, 0, 1)),
-    "down": ((0, 0, 1), (1, 0, 0), (0, 0, -1)),
-    "north": ((1, 1, 0), (-1, 0, 0), (0, -1, 0)),
-    "east": ((1, 1, 1), (0, 0, -1), (0, -1, 0)),
-    "south": ((0, 1, 1), (1, 0, 0), (0, -1, 0)),
-    "west": ((0, 1, 0), (0, 0, 1), (0, -1, 0)),
-}
-_NORMALS = {
-    "up": (0, 1, 0), "down": (0, -1, 0), "north": (0, 0, -1),
-    "east": (1, 0, 0), "south": (0, 0, 1), "west": (-1, 0, 0),
-}  # fmt: skip
 # corners in the order sent to the page: TL, TR, BR, BL as (a along u, b along v)
 _CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
-# texture quarter-turns per face for pillar blocks lying along an axis (grain follows the axis)
-_AXIS_ROT = {
-    "z": {"east": 1, "west": 1},
-    "x": {"north": 1, "south": 1, "up": 1, "down": 1},
-}
-
-
-def _base_name(name: str) -> str:
-    return parse_block_state(name)[0]
-
-
-def _palette_faces(bg: BlockGrid, atlas: Atlas) -> tuple[list[list[str] | None], list[list[int]]]:
-    """Per palette entry: six texture names (FACE_NAMES order) and six quarter-turn counts."""
-    faces: list[list[str] | None] = []
-    rots: list[list[int]] = []
-    for i, name in enumerate(bg.palette):
-        if i == 0:
-            faces.append(None)
-            rots.append([0] * 6)
-            continue
-        base, props = parse_block_state(name)
-        axis = props.get("axis")
-        tex: list[str] | None = None
-        rot = [0] * 6
-        if axis in ("x", "z") and (base + "_horizontal") in atlas.index:
-            t = list(atlas.face_textures[atlas.index[base + "_horizontal"]])  # ends north/south (axis=z)
-            if axis == "x":  # model turned y=90: north→east, east→south, south→west, west→north
-                n, e, s, w = (FACE_NAMES.index(f) for f in ("north", "east", "south", "west"))
-                t[e], t[s], t[w], t[n] = t[n], t[e], t[s], t[w]
-            tex = t
-            rot = [_AXIS_ROT[axis].get(f, 0) for f in FACE_NAMES]
-        else:
-            ai = atlas.index.get(name)
-            if ai is None:
-                ai = atlas.index.get(base)
-            if ai is not None:
-                tex = list(atlas.face_textures[ai])
-        faces.append(tex)
-        rots.append(rot)
-    return faces, rots
-
-
 _TRANSLUCENT_CACHE: dict[str, frozenset[str]] = {}
 
 
@@ -103,23 +51,15 @@ def _translucent_textures(atlas: Atlas) -> frozenset[str]:
     Fully on/off alpha (glass, leaves) stays in the opaque pass as cut-out."""
     key = f"{atlas.name}:{atlas.sheet_path}"
     if key not in _TRANSLUCENT_CACHE:
-        _TRANSLUCENT_CACHE[key] = _scan_translucent(atlas)
+        st = texture_stack(atlas)
+        out: set[str] = set()
+        if st is not None:
+            stack, idx_of = st
+            a = stack[..., 3]
+            soft = ((a > 0.02) & (a < 0.98)).mean(axis=(1, 2)) > 0.05
+            out = {n for n, i in idx_of.items() if soft[i]}
+        _TRANSLUCENT_CACHE[key] = frozenset(out)
     return _TRANSLUCENT_CACHE[key]
-
-
-def _scan_translucent(atlas: Atlas) -> frozenset[str]:
-    out: set[str] = set()
-    try:
-        sheet = np.asarray(atlas.sheet())
-    except FileNotFoundError:
-        return frozenset()
-    for name in atlas.textures:
-        col, row = atlas.texture_tile(name)
-        x0, y0 = (3 * col + 1) * 16, (3 * row + 1) * 16
-        a = sheet[y0 : y0 + 16, x0 : x0 + 16, 3]
-        if ((a > 5) & (a < 250)).mean() > 0.05:
-            out.add(name)
-    return frozenset(out)
 
 
 def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
@@ -131,21 +71,17 @@ def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
     `trans` u8 (1 = blended pass). Faces are sorted by y so a prefix is "everything below a layer".
     """
     dims = [int(d) for d in bg.dims]
+    keys = ("pos", "dir", "ao", "rot", "tile", "rgb", "trans")
     empty = {"count": 0, "dims": dims, "atlasSize": atlas.atlas_size if atlas else 1}
     local = np.argwhere(bg.blocks != 0).astype(np.int64)
     if not len(local):
-        return empty | {k: "" for k in ("pos", "dir", "ao", "rot", "tile", "rgb", "trans")}
+        return empty | {k: "" for k in keys}
     pal_n = len(bg.palette)
-    base_names = [_base_name(n) for n in bg.palette]
-    transparent = np.array([i > 0 and b in TRANSPARENT_BLOCKS for i, b in enumerate(base_names)])
     pidx = bg.blocks[local[:, 0], local[:, 1], local[:, 2]].astype(np.int64)
-
-    pad = np.zeros(tuple(d + 2 for d in dims), dtype=np.int32)  # palette index, 0 = air/outside
-    pad[1:-1, 1:-1, 1:-1] = bg.blocks
-    opaque: BoolArray = (pad != 0) & ~transparent[pad]
+    occ = occupancy(bg)
 
     if atlas is not None:
-        tex_names, rots = _palette_faces(bg, atlas)
+        tex_names, rots = palette_face_textures(bg, atlas)
         trans_tex = _translucent_textures(atlas)
     else:
         tex_names, rots = [None] * pal_n, [[0] * 6 for _ in range(pal_n)]
@@ -162,22 +98,19 @@ def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
     rot_t = np.asarray(rots, dtype=np.uint8)
     colours = (np.clip(face_colour_table(bg, atlas), 0, 1) * 255 + 0.5).astype(np.uint8)  # (P,6,3)
 
-    parts: dict[str, list[AnyArray]] = {k: [] for k in ("pos", "dir", "ao", "rot", "tile", "rgb", "trans")}
+    parts: dict[str, list[AnyArray]] = {k: [] for k in keys}
     for k, face in enumerate(FACE_NAMES):
-        n = np.asarray(_NORMALS[face])
-        nb = local + 1 + n
-        nb_idx = pad[nb[:, 0], nb[:, 1], nb[:, 2]]
-        hidden = opaque[nb[:, 0], nb[:, 1], nb[:, 2]] | (transparent[pidx] & (nb_idx == pidx))
-        sel = ~hidden
+        n = FACE_DIRS[face]
+        sel = face_visible(occ, local, pidx, n)
         if not sel.any():
             continue
         loc: I64 = local[sel]
         pi = pidx[sel]
-        _, u, v = _FACE_FRAME[face]
+        _, u, v = FACE_FRAME[face]
         uu, vv = np.asarray(u), np.asarray(v)
         ao = np.zeros(len(loc), dtype=np.uint8)
         for c, (a, b) in enumerate(_CORNERS):
-            f = corner_ao(opaque, loc, n, uu, vv, 1 if a else -1, 1 if b else -1)
+            f = corner_ao(occ.opaque, loc, n, uu, vv, 1 if a else -1, 1 if b else -1)
             cnt = np.rint((1.0 - f) / 0.2).astype(np.uint8)
             ao |= cnt << (2 * c)
         parts["pos"].append(loc.astype("<u2"))
@@ -188,7 +121,7 @@ def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
         parts["rgb"].append(colours[pi, k])
         parts["trans"].append(tile_trans[pi, k])
     if not parts["pos"]:
-        return empty | {k: "" for k in parts}
+        return empty | {k: "" for k in keys}
     arrays = {k: np.concatenate(v) for k, v in parts.items()}
     order = np.argsort(arrays["pos"][:, 1], kind="stable")
     out: dict[str, Any] = dict(empty, count=int(len(order)))

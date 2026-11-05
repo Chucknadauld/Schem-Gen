@@ -76,7 +76,7 @@ class ExportConfig:
 @dataclass
 class RenderConfig:
     views: list[str] = field(default_factory=list)
-    colours: str = "block"
+    colours: str = "textured"  # textured (real block textures, as in game) | block (flat) | voxel
     max_px: int = 1600
     scale: int | None = None
     ao: bool = True

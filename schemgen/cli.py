@@ -101,7 +101,11 @@ def _add_export_args(p: argparse.ArgumentParser) -> None:
 def _add_render_args(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("render / report")
     g.add_argument("--render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all (repeatable)")
-    g.add_argument("--render-colours", choices=["block", "voxel"])
+    g.add_argument(
+        "--render-colours",
+        choices=["textured", "block", "voxel"],
+        help="textured = real block textures as in game (default); block/voxel = flat colours",
+    )
     g.add_argument("--render-dir")
     g.add_argument("--max-px", type=int)
     g.add_argument("--scale", type=int, help="pixels per voxel")
@@ -561,7 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("render", help="PNG previews / layer slices of a block grid or schematic")
     p.add_argument("blocks")
     p.add_argument("--view", dest="render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all")
-    p.add_argument("--render-colours", choices=["block", "voxel"])
+    p.add_argument("--render-colours", choices=["textured", "block", "voxel"])
     p.add_argument("--render-dir", "--out-dir", dest="render_dir")
     p.add_argument("--max-px", type=int)
     p.add_argument("--scale", type=int)
