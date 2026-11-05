@@ -39,6 +39,12 @@ def solid_mesh(verts: np.ndarray, tris: np.ndarray, colour=(0.5, 0.5, 0.5, 1.0),
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolated_user_config(tmp_path_factory, monkeypatch):
+    """Never read the developer's ~/.schemgen/config.yaml (install dirs, force flags, palettes)."""
+    monkeypatch.setenv("SCHEMGEN_HOME", str(tmp_path_factory.mktemp("schemgen_home")))
+
+
 @pytest.fixture
 def cube_mesh() -> Mesh:
     return solid_mesh(CUBE_VERTS, CUBE_TRIS)

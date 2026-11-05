@@ -36,7 +36,7 @@ def canonical(bg: BlockGrid) -> np.ndarray:
 
 
 def test_block_state_parsing():
-    assert parse_block_state("minecraft:oak_log_horizontal") == ("minecraft:oak_log", {"axis": "x"})
+    assert parse_block_state("minecraft:oak_log_horizontal") == ("minecraft:oak_log", {"axis": "z"})
     assert parse_block_state("stone") == ("minecraft:stone", {})
     assert parse_block_state("minecraft:frosted_ice_2") == ("minecraft:frosted_ice", {"age": "2"})
     assert parse_block_state("minecraft:suspicious_sand_1") == ("minecraft:suspicious_sand", {"dusted": "1"})
@@ -112,7 +112,7 @@ def test_litematic_opens_in_litemapy(tmp_path, grid):
         expected, props = parse_block_state(grid.palette[grid.blocks[x, y, z]])
         assert region[x, y, z].id == expected
         if props:
-            assert region[x, y, z]["axis"] == "x"
+            assert region[x, y, z]["axis"] == "z"
     root = nbtlib.load(p)
     assert int(root["MinecraftDataVersion"]) == 3465
     assert int(root["Version"]) == 6

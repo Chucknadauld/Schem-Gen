@@ -34,7 +34,10 @@ def parse_block_state(name: str) -> tuple[str, dict[str, str]]:
 
 def _resolve_pseudo(base: str) -> tuple[str, dict[str, str]]:
     if base.endswith("_horizontal"):
-        return base[: -len("_horizontal")], {"axis": "x"}
+        # the atlas's `*_horizontal` faces are the unrotated cube_column_horizontal model turned
+        # x=90: ends on north/south. In the vanilla blockstates that is `axis=z`
+        # (`axis=x` adds y=90 and puts the ends on east/west).
+        return base[: -len("_horizontal")], {"axis": "z"}
     if base == "minecraft:smooth_stone_slab_double":
         return "minecraft:smooth_stone_slab", {"type": "double"}
     m = re.match(r"^(minecraft:frosted_ice)_(\d)$", base)

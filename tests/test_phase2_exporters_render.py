@@ -76,7 +76,7 @@ def test_greedy_boxes_and_commands():
         mixed, ["minecraft:air", "minecraft:stone", "minecraft:oak_log_horizontal"], np.zeros(3, np.int32)
     )
     cmds = commands_for(bg)
-    assert cmds[0] == "setblock ~0 ~0 ~0 minecraft:oak_log[axis=x]"
+    assert cmds[0] == "setblock ~0 ~0 ~0 minecraft:oak_log[axis=z]"
     assert all(c.startswith(("fill ~", "setblock ~")) for c in cmds)
     huge = np.ones((40, 40, 40), dtype=np.int32)
     assert all(
