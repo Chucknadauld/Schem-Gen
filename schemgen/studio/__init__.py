@@ -213,6 +213,9 @@ class StudioSession:
         self.payload: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
         self.exports: list[str] = []
+        # the settings the session started with (config + flags, palette resolved): the page's
+        # reset buttons return to these
+        self.defaults: dict[str, Any] | None = None
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
         self.event.set()
@@ -296,6 +299,8 @@ class StudioSession:
             s["palette"]["blocks"] = list(palette.blocks)
             s["palette"]["bias"] = dict(palette.bias)
         self.settings = s
+        if self.defaults is None:
+            self.defaults = copy.deepcopy(s)
         self.version += 1
         self.message = "ok"
 
@@ -315,6 +320,7 @@ class StudioSession:
             "model": self.model.name,
             "triangles": self.mesh.triangle_count if self.mesh else 0,
             "settings": self.settings,
+            "defaults": self.defaults,
             "busy": self.busy,
             "message": self.message,
             "error": self.error,
@@ -328,7 +334,15 @@ class StudioSession:
             "atlas": self.atlas_catalogue(),
             "yaml": self.config().dump_yaml(),
             "exports": self.exports,
+            "install_dir": str(self.install_dir()),
         }
+
+    def install_dir(self) -> Path:
+        """Where "copy to Minecraft" puts schematics: `export.install_dir`, else the launcher default."""
+        from ..pipeline import default_schematics_dir
+
+        d = self.base.export.install_dir
+        return Path(d).expanduser() if d else default_schematics_dir()
 
     def _user_palettes(self) -> list[str]:
         from ..userconfig import palette_search_dirs
@@ -389,6 +403,7 @@ class StudioSession:
             "outputs": [str(p) for p in result.outputs],
             "project": str(project),
             "installed": [str(p) for p in result.installed],
+            "install_warnings": [w for w in result.warnings if w.startswith("install:")],
             "summary": summarize(result),
         }
 

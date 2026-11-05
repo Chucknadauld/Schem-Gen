@@ -33,8 +33,13 @@ contrast, saturation, gamma, auto levels, quantise, dither, k-means; smoothness,
 palette editor (texture swatches, search, all/none/invert, paste a list of blocks you have, a
 per-block **bias** slider that makes the matcher use a block more or less, and **save palette**,
 which makes it a name you can use with `--palette`). The "Blocks needed" panel updates live.
+Anything you change gets a ↺ next to it that puts it back to the value the studio started with
+(your config + flags); each section header gets a **reset**, and **reset everything** sits at the top.
 **Export full run** writes the normal run folder plus `project.yaml`; re-create the exact result
-later with `schemgen convert --config out/NAME/project.yaml`.
+later with `schemgen convert --config out/NAME/project.yaml`. **Also copy to Minecraft** (on by
+default) copies the schematic into your schematics folder too (`export.install_dir` in your config,
+shown under the button); an existing file of the same name is left alone unless `install_force: true`.
+three.js is bundled, so the studio and `viewer.html` work offline and with ad blockers on.
 
 ## Your settings file
 

@@ -152,6 +152,10 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
     session.update({"size": 7})
     _wait(session)
     assert session.blocks.dims.tolist() == [7, 7, 7] and len(session._voxel_cache) == before + 1
+    # reset buttons go back to the starting values, which do not move when settings change
+    d = session.state()["defaults"]
+    assert d["size"] == 5 and d["smoothness"] == base.assign.smoothness and d["palette"]["name"] == "wool"
+    assert all(n.endswith("_wool") for n in d["palette"]["blocks"])
     with pytest.raises(ValueError):
         session.update({"bogus": 1})
     saved = session.save_palette("studio-test", ["minecraft:obsidian", "nope"], {"minecraft:obsidian": -0.2})
@@ -196,6 +200,23 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
         assert (folder / "cube_export.litematic").exists() and (folder / "cube_export.schem").exists()
         assert (folder / "project.yaml").exists() and (folder / "png" / "iso.png").exists()
         assert result["folder"] == str(folder)
+        assert result["installed"] == [] and result["install_warnings"] == []
+        # "also copy to Minecraft": writes out/NAME/ and copies into export.install_dir; a second
+        # export of the same name is not overwritten (install_force off) and says so
+        mc = tmp_path / "mc_schematics"
+        session.base.export.install_dir = str(mc)
+        assert json.loads(urllib.request.urlopen(base_url + "/api/state").read())["install_dir"] == str(mc)
+        body = {"name": "to_mc", "formats": ["litematic"], "install": True, "out_dir": str(tmp_path / "out")}
+        for attempt in range(2):
+            data = json.dumps(body).encode()
+            req = urllib.request.Request(base_url + "/api/export", data=data, method="POST")
+            r = json.loads(urllib.request.urlopen(req).read())
+            assert (tmp_path / "out" / "to_mc" / "to_mc.litematic").exists()
+            assert (mc / "to_mc.litematic").exists()
+            if attempt == 0:
+                assert r["installed"] == [str(mc / "to_mc.litematic")] and r["install_warnings"] == []
+            else:
+                assert r["installed"] == [] and "already exists" in r["install_warnings"][0]
         # the project file reproduces the run
         assert (
             main(

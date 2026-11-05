@@ -5,7 +5,7 @@ html,body{margin:0;height:100%;background:#1c1c1c;color:#ddd;font:13px/1.35 syst
 #view{position:fixed;left:0;top:0;right:360px;bottom:0}
 #panel{position:fixed;right:0;top:0;bottom:0;width:360px;overflow:auto;background:#262626;border-left:1px solid #333;padding:10px 12px;box-sizing:border-box}
 h3{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab}
-.row{display:flex;align-items:center;gap:8px;margin:4px 0}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
 .row label{flex:0 0 98px;color:#bbb}
 .row input[type=range]{flex:1}
 .row input[type=number],.row select,.row input[type=text]{width:72px;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:2px 4px}
@@ -25,12 +25,20 @@ button.sec{background:#444}
 #yaml{font-family:ui-monospace,Menlo,monospace;font-size:10px;white-space:pre;max-height:200px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333;color:#9c9}
 details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
 .hint{color:#888;font-size:11px}
+#expMsg{white-space:pre-wrap;word-break:break-all}
+#installDir{word-break:break-all}
+.rst{background:none;border:0;color:#fc6;cursor:pointer;padding:0 3px;font-size:14px;line-height:1;display:none}
+.rst.on{display:inline-block}
+h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1px solid #fc6;border-radius:4px;padding:1px 6px}
+#resetAll{display:none;background:#5a4a1e}
+#resetAll.on{display:inline-block}
 </style>
 <!--THREE_IMPORTMAP--></head>
 <body>
 <div id="view"></div>
 <div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span></div>
 <div id="panel">
+<div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
 <h3>Model</h3>
 <div class="row"><label>rotate x</label><input type="range" id="rx" min="-180" max="180" step="1" data-k="rotate" data-i="0"><span class="val" id="rx_v">0</span></div>
 <div class="row"><label>rotate y</label><input type="range" id="ry" min="-180" max="180" step="1" data-k="rotate" data-i="1"><span class="val" id="ry_v">0</span></div>
@@ -74,7 +82,8 @@ details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
 <h3>Export</h3>
 <div class="row"><label>name</label><input type="text" id="expName" style="flex:1;width:auto"></div>
 <div class="row"><label>formats</label><label><input type="checkbox" class="fmt" value="litematic" checked> litematic</label><label><input type="checkbox" class="fmt" value="schem"> schem</label><label><input type="checkbox" class="fmt" value="mcfunction"> mcfunction</label></div>
-<div class="row"><label><input type="checkbox" id="install"> install into Minecraft</label><button id="export">Export full run</button></div>
+<div class="row"><label title="writes to out/NAME/ and also copies the schematic into your Minecraft schematics folder"><input type="checkbox" id="install" checked> also copy to Minecraft</label><button id="export">Export full run</button></div>
+<div class="hint" id="installDir"></div>
 <div id="expMsg" class="hint"></div>
 <details><summary>Settings as YAML (project.yaml)</summary><div id="yaml"></div></details>
 </div>
@@ -140,6 +149,7 @@ for (const el of document.querySelectorAll('[data-k]')) {
   el.addEventListener('input', () => {
     if (suppress) return;
     const k = el.dataset.k; const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    refreshResets();
     if (k === 'rotate') { const r = [+$('rx').value, +$('ry').value, +$('rz').value]; send({rotate: r}); return; }
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.type === 'range' || el.type === 'number') v = +v;
@@ -170,6 +180,7 @@ function renderGrid(){
   $('palcount').textContent = `${selected.size} blocks selected`;
   $('bias').disabled = !focus; $('biasName').textContent = focus ? focus.replace('minecraft:', '') : 'bias';
   $('bias').value = focus ? (bias[focus] || 0) : 0; $('bias_v').textContent = (+$('bias').value).toFixed(3);
+  refreshResets();
 }
 function pushPalette(){ send({palette: {name: palName, blocks: [...selected], bias}}); }
 $('search').oninput = renderGrid;
@@ -186,17 +197,84 @@ $('savePal').onclick = async () => { const name = $('palName').value.trim(); if 
   $('palMsg').textContent = r.error || ('saved ' + r.path + ' — use it with --palette ' + name); palName = name; refreshPresets = true; };
 let refreshPresets = true;
 
+// --- reset to the values the studio started with (config + flags) ---------------------------------
+// Each control gets a ↺ that shows once it differs; each section header a "reset"; plus "reset everything".
+let defaults = null;
+const ctlEls = [...document.querySelectorAll('[data-k]')];
+const sections = [];
+{ let sec = null;
+  for (const node of $('panel').children) {
+    if (node.tagName === 'H3') { sec = {name: node.textContent, h: node, els: [], btn: null}; sections.push(sec); }
+    else if (sec) sec.els.push(...node.querySelectorAll('[data-k]'));
+  }
+}
+const defOf = el => { const v = defaults[el.dataset.k]; return el.dataset.k === 'rotate' ? v[+el.dataset.i] : v; };
+function changed(el){
+  if (!defaults) return false; const d = defOf(el);
+  if (el.type === 'checkbox') return el.checked !== !!d;
+  if (el.type === 'range' || el.type === 'number') return Math.abs(+el.value - +d) > 1e-9;
+  return String(el.value) !== String(d ?? '');
+}
+const cleanBias = o => JSON.stringify(Object.entries(o || {}).filter(([, v]) => +v).sort());
+function paletteChanged(){
+  if (!defaults) return false; const p = defaults.palette, want = new Set(p.blocks);
+  return selected.size !== want.size || [...selected].some(b => !want.has(b)) || cleanBias(bias) !== cleanBias(p.bias);
+}
+const rstBtn = new Map();
+for (const el of ctlEls) {
+  const b = document.createElement('button'); b.className = 'rst'; b.type = 'button'; b.textContent = '↺';
+  b.title = 'reset to the starting value'; b.onclick = () => resetEls([el]);
+  (el.type === 'checkbox' ? el.parentElement : ($(el.id + '_v') || el)).after(b); rstBtn.set(el, b);
+}
+for (const sec of sections) {
+  const isPal = sec.name === 'Palette'; if (!sec.els.length && !isPal) continue;
+  const b = document.createElement('button'); b.className = 'rst'; b.type = 'button'; b.textContent = 'reset';
+  b.title = `reset every ${sec.name.toLowerCase()} setting to its starting value`;
+  b.onclick = () => { resetEls(sec.els); if (isPal && paletteChanged()) resetPalette(); };
+  sec.h.appendChild(b); sec.btn = b; sec.isPal = isPal;
+}
+function resetEls(els){
+  if (!defaults) return; const patch = {};
+  for (const el of els) {
+    if (!changed(el)) continue; const d = defOf(el);
+    if (el.type === 'checkbox') el.checked = !!d; else el.value = d ?? '';
+    const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    if (el.dataset.k === 'rotate') patch.rotate = [+$('rx').value, +$('ry').value, +$('rz').value];
+    else patch[el.dataset.k] = d;
+  }
+  if (Object.keys(patch).length) send(patch);
+  refreshResets();
+}
+function resetPalette(){
+  const p = defaults.palette; selected = new Set(p.blocks); bias = {...(p.bias || {})}; palName = p.name; focus = null;
+  if ([...$('preset').options].some(o => o.value === p.name)) $('preset').value = p.name;
+  renderGrid(); pushPalette();
+}
+function refreshResets(){
+  let any = false;
+  for (const [el, b] of rstBtn) b.classList.toggle('on', changed(el));
+  for (const s of sections) if (s.btn) {
+    const c = s.els.some(changed) || (s.isPal && paletteChanged()); s.btn.classList.toggle('on', c); any ||= c;
+  }
+  $('resetAll').classList.toggle('on', any);
+}
+$('resetAll').onclick = () => { resetEls(ctlEls); if (paletteChanged()) resetPalette(); };
+
 // --- export -----------------------------------------------------------------------------------
 $('export').onclick = async () => { $('expMsg').textContent = 'exporting full run…';
   const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
   const r = await (await fetch('/api/export', {method:'POST', body: JSON.stringify({name: $('expName').value.trim() || undefined, formats, install: $('install').checked})})).json();
-  $('expMsg').textContent = r.error || (`done → ${r.folder}` + (r.installed.length ? ` (installed: ${r.installed.join(', ')})` : '') + `\nreproduce with: schemgen convert --config ${r.project}`); };
+  $('expMsg').textContent = r.error || (`done → ${r.folder}`
+    + (r.installed.length ? `\ncopied to Minecraft: ${r.installed.join(', ')}` : '')
+    + (r.install_warnings.length ? `\nNOT copied: ${r.install_warnings.join('; ')}` : '')
+    + `\nreproduce with: schemgen convert --config ${r.project}`); };
+$('install').onchange = () => { $('installDir').style.opacity = $('install').checked ? 1 : .4; };
 
 // --- polling ----------------------------------------------------------------------------------
 async function poll(){
   try {
-    const s = await (await fetch('/api/state')).json(); state = s;
-    $('model').textContent = s.model; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
+    const s = await (await fetch('/api/state')).json(); state = s; if (s.defaults) defaults = s.defaults;
+    $('model').textContent = s.model; $('installDir').textContent = '→ ' + s.install_dir; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
     $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
     if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
     if (!atlasList.length) { atlasList = s.atlas; buildGrid(); if (!$('expName').value) $('expName').value = s.model.replace(/\.[^.]+$/, ''); }
@@ -207,6 +285,7 @@ async function poll(){
       selected = new Set(s.settings.palette.blocks); bias = s.settings.palette.bias || {}; palName = s.settings.palette.name || palName; renderGrid();
       $('report').textContent = s.report.map(r => r.name.slice(0, 22).padEnd(23) + r.text + '  = ' + r.count.toLocaleString()).join('\n');
       $('yaml').textContent = s.yaml;
+      refreshResets();
       showBlocks(await (await fetch('/api/blocks')).json());
     }
   } catch (e) { $('msg').textContent = 'server gone? ' + e; $('msg').className = 'err'; }
