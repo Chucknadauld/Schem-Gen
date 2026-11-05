@@ -47,6 +47,15 @@ smooth-lighting corner shadows, 70° field of view, daytime sky. Untick **Minecr
 see flat average colours instead (useful for judging the colour match, not what you will get).
 For the PNGs the same switch is `--render-colours block` (flat) or `voxel` (the model's own colours).
 
+### Comparing versions side by side
+Start a studio per model or per variant in separate terminals. Each takes the next free port
+(8766, 8767, …) and opens its own tab, so you can tile the tabs and compare:
+```sh
+uv run schemgen studio model.glb                                   # your defaults
+uv run schemgen studio model.glb --smoothness 0.8 --palette wool   # a variant
+```
+Several `convert` runs can also go at once; give each its own `-o out/NAME`.
+
 ## Your settings file
 
 `schemgen config init` writes `~/.schemgen/config.yaml` with commented examples. Put your

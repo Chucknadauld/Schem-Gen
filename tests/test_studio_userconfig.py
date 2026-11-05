@@ -236,3 +236,22 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_studio_moves_to_next_free_port(tmp_path):
+    import socket
+
+    from schemgen.studio import _bind
+
+    blocker = socket.socket()
+    blocker.bind(("127.0.0.1", 0))
+    blocker.listen()
+    busy = blocker.getsockname()[1]
+    try:
+        server = _bind(None, None, busy)  # type: ignore[arg-type]  # session unused until a request
+        assert server.server_address[1] != busy
+        server.server_close()
+        with pytest.raises(OSError):
+            _bind(None, busy, 8766)  # type: ignore[arg-type]  # an explicit --port must be free
+    finally:
+        blocker.close()

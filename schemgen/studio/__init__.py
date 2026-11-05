@@ -465,10 +465,22 @@ def make_server(session: StudioSession, port: int = 8766, host: str = "127.0.0.1
     return ThreadingHTTPServer((host, port), handler)
 
 
+def _bind(session: StudioSession, explicit: int | None, default: int, tries: int = 50) -> ThreadingHTTPServer:
+    """An explicit `--port` must be free; the configured default moves up to the next free port,
+    so several studios can run side by side (one per model or per variant)."""
+    if explicit is not None:
+        return make_server(session, explicit)
+    for port in range(default, default + tries):
+        try:
+            return make_server(session, port)
+        except OSError:
+            continue
+    return make_server(session, 0)  # any free port
+
+
 def serve(model: str | Path, base: Config, port: int | None = None, open_browser: bool | None = None) -> None:
     session = StudioSession(model, base)
-    port = port if port is not None else base.studio.port
-    server = make_server(session, port)
+    server = _bind(session, port, base.studio.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"schemgen studio: {url}  (Ctrl-C to stop)")
     if open_browser if open_browser is not None else base.studio.open_browser:
