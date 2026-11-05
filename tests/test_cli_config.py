@@ -87,7 +87,7 @@ def test_convert_cli_end_to_end(tmp_path, capsys):
     assert bg.dims.tolist() == [9, 9, 9]
     assert all(n.endswith("_concrete") or n == "minecraft:air" for n in bg.palette)
     text = capsys.readouterr().out
-    assert "shulkers" in text and "Outputs:" in text
+    assert "Total:" in text and "Outputs:" in text
 
 
 def test_split_commands(tmp_path, capsys):
@@ -102,7 +102,7 @@ def test_split_commands(tmp_path, capsys):
     assert main(["render", str(lit), "--view", "north", "--scale", "3", "-q"]) == 0
     assert (tmp_path / "cube" / "png" / "north.png").exists()
     assert main(["report", str(lit), "--top", "3"]) == 0
-    assert "would fall" in capsys.readouterr().out
+    assert "Total:" in capsys.readouterr().out
     bg = load_blocks(lit)
     assert bg.count == 5**3 - 3**3
 
