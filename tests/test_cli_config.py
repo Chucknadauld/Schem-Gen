@@ -142,3 +142,15 @@ def test_config_file_drives_convert(tmp_path):
     assert isinstance(data, list) and len(data) == 7**3 - 5**3
     assert {d["block_name"] for d in data} <= {"minecraft:stone", "minecraft:white_wool"}
     assert np.all([set(d) == {"x", "y", "z", "block_name"} for d in data[:3]])
+
+
+def test_palette_cli_finds_user_palettes(capsys):
+    from schemgen.userconfig import default_palettes_dir
+
+    d = default_palettes_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "mine.json").write_text('{"version": 1, "include": ["minecraft:stone", "minecraft:dirt"]}')
+    assert main(["palette", "show", "mine"]) == 0
+    assert "# mine: 2 blocks" in capsys.readouterr().out
+    assert main(["palette", "list"]) == 0
+    assert "(yours)" in capsys.readouterr().out

@@ -372,13 +372,22 @@ def cmd_report(args: argparse.Namespace) -> int:
 def cmd_palette(args: argparse.Namespace) -> int:
     from .atlas import load_atlas
     from .palette import list_presets, resolve_palette
+    from .userconfig import default_palettes_dir, load_layered, palette_search_dirs
 
+    # Same lookup as `convert`: your palettes folder (~/.schemgen/palettes) before built-ins.
+    cfg = load_layered()
+    search = palette_search_dirs(cfg)
     if args.action == "list":
         atlas = load_atlas(args.atlas or "vanilla")
-        for name in list_presets():
+        user_dirs = [Path(cfg.palettes_dir).expanduser()] if cfg.palettes_dir else []
+        user_dirs.append(default_palettes_dir())
+        user_names = sorted({p.stem for d in user_dirs if d.is_dir() for p in d.glob("*.json")})
+        presets = list_presets()
+        rows = [(n, "") for n in presets] + [(n, " (yours)") for n in user_names if n not in presets]
+        for name, tag in rows:
             try:
-                pal = resolve_palette(name, atlas)
-                print(f"{name:20s} {len(pal):4d} blocks")
+                pal = resolve_palette(name, atlas, search_dirs=search)
+                print(f"{name:20s} {len(pal):4d} blocks{tag}")
             except Exception as exc:  # noqa: BLE001
                 print(f"{name:20s} error: {exc}")
         return 0
@@ -386,7 +395,7 @@ def cmd_palette(args: argparse.Namespace) -> int:
         print("palette: NAME is required for show/preview", file=sys.stderr)
         return 2
     atlas = load_atlas(args.atlas or "vanilla")
-    pal = resolve_palette(args.name, atlas, args.include, args.exclude)
+    pal = resolve_palette(args.name, atlas, args.include, args.exclude, search)
     for w in pal.warnings:
         print(f"warning: {w}", file=sys.stderr)
     if args.action == "show":
