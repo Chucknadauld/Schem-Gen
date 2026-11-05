@@ -248,10 +248,11 @@ def test_viewer_html(tmp_path, atlas):
     bg = BlockGrid(blocks, ["minecraft:air", "minecraft:stone"], np.zeros(3, np.int32))
     html = viewer_html(bg, atlas, "cube")
     assert "<b>cube</b>" in html and "27 blocks" in html
+    assert 'id="sheet" type="text/plain">data:image/png;base64,' in html and "buildMeshes" in html
     # three.js is bundled inline: no network, works offline / behind blockers / as file://
     assert "data:text/javascript;base64," in html and "cdn.jsdelivr" not in html and "THREE_" not in html
     data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
-    assert data["count"] == 26  # the centre block is hidden
+    assert data["count"] == 54  # visible faces only: 6 sides × 9; the centre block shows nothing
     assert main(["view", str(_write_lit(bg, tmp_path)), "-o", str(tmp_path / "v.html")]) == 0
     assert (tmp_path / "v.html").exists()
 

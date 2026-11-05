@@ -36,7 +36,8 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <!--THREE_IMPORTMAP--></head>
 <body>
 <div id="view"></div>
-<div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span></div>
+<div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span>
+<br><label title="off = flat average colours, only for checking the colour match"><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
 <div id="panel">
 <div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
 <h3>Model</h3>
@@ -99,36 +100,33 @@ let suppress = false;
 
 // --- three.js view ---------------------------------------------------------------------------
 const view = $('view');
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1c1c1c);
+/*MESH_JS*/
+// Drawn the way Minecraft draws it (see schemgen/preview3d.py): real textures, vanilla face
+// brightness and smooth-lighting AO, 70° FOV, daytime sky. "flat colours" is only for checking
+// the colour match; it is not what the build will look like.
+const scene = new THREE.Scene(); scene.background = new THREE.Color(MC_SKY);
 // If WebGL cannot start, keep the panel working (settings, palette, report, export) and say so.
 let renderer = null, glError = null;
 try { renderer = new THREE.WebGLRenderer({antialias:true}); view.appendChild(renderer.domElement); }
 catch (e) { glError = '3D view unavailable (WebGL failed: ' + (e.message || e) + '); the controls and export still work'; }
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 20000);
+if (renderer) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // shader writes game sRGB values as-is
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 20000);
 const controls = renderer ? new OrbitControls(camera, renderer.domElement) : {update(){}, target: new THREE.Vector3()};
-scene.add(new THREE.AmbientLight(0xffffff, 0.75));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2); scene.add(sun);
-const geo = new THREE.BoxGeometry(1,1,1); const mat = new THREE.MeshLambertMaterial();
-let mesh = null, fitted = false;
+const sheet = loadSheet('/api/sheet.png');
+let built = null, fitted = false;
 function resize(){ if (!renderer) return; const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 (function loop(){ requestAnimationFrame(loop); if (!renderer) return; controls.update(); renderer.render(scene, camera); })();
 window.__sgReady = true;
 
 function showBlocks(d){
-  if (mesh) { scene.remove(mesh); mesh.dispose(); }
-  const n = d.count; const pos = new Int32Array(b64(d.pos).buffer); const idx = new Uint16Array(b64(d.idx).buffer); const col = b64(d.colours);
-  mesh = new THREE.InstancedMesh(geo, mat, Math.max(n,1)); const m = new THREE.Matrix4(); const c = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    m.setPosition(pos[3*i]+.5, pos[3*i+1]+.5, pos[3*i+2]+.5); mesh.setMatrixAt(i, m);
-    const p = idx[i]; c.setRGB(col[3*p]/255, col[3*p+1]/255, col[3*p+2]/255); mesh.setColorAt(i, c);
-  }
-  mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  scene.add(mesh);
+  if (built) { scene.remove(built.opaque, built.blended); built.dispose(); }
+  built = buildMeshes(d, sheet); built.setTextured($('textured').checked);
+  scene.add(built.opaque, built.blended);
   const [dx, dy, dz] = d.dims; const centre = new THREE.Vector3(dx/2, dy/2, dz/2);
-  sun.position.set(dx, dy*2, dz*0.5);
-  if (!fitted) { camera.position.set(dx*1.3 + 10, dy*1.0 + 10, dz*1.3 + 10); controls.target.copy(centre); fitted = true; }
+  if (!fitted) { camera.position.set(dx*1.1 + 10, dy*0.8 + 10, dz*1.1 + 10); controls.target.copy(centre); fitted = true; }
 }
+$('textured').onchange = () => { if (built) built.setTextured($('textured').checked); };
 
 // --- controls ---------------------------------------------------------------------------------
 const fmt = v => (Math.abs(v) >= 10 || Number.isInteger(v)) ? String(v) : (+v).toFixed(2);

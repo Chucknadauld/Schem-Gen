@@ -172,10 +172,11 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
         page = urllib.request.urlopen(base_url + "/").read().decode()
         assert "Schem Gen studio" in page
         assert "data:text/javascript;base64," in page and "cdn.jsdelivr" not in page and "THREE_" not in page
+        assert "buildMeshes" in page and "/*MESH_JS*/" not in page
         state = json.loads(urllib.request.urlopen(base_url + "/api/state").read())
         assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and len(state["atlas"]) == 352
         blocks = json.loads(urllib.request.urlopen(base_url + "/api/blocks").read())
-        assert blocks["count"] == session.blocks.count and len(blocks["palette"]) >= 2
+        assert blocks["count"] > 0 and blocks["dims"] == [7, 7, 7] and blocks["atlasSize"] == 20
         assert urllib.request.urlopen(base_url + "/api/sheet.png").status == 200
         req = urllib.request.Request(
             base_url + "/api/settings", data=json.dumps({"size": 5}).encode(), method="POST"

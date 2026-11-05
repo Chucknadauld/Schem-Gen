@@ -9,7 +9,6 @@ the normal pipeline with the current settings and writes `project.yaml` into the
 
 from __future__ import annotations
 
-import base64
 import copy
 import json
 import threading
@@ -24,13 +23,14 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from ..atlas import Atlas, load_atlas
+from ..atlas import load_atlas
 from ..blockgrid import BlockGrid
 from ..config import Config
 from ..constants import namespace_block
 from ..importers import load_mesh
 from ..mesh import Mesh
 from ..palette import Palette, list_presets, resolve_palette
+from ..preview3d import face_payload
 from ..report import Report, build_report, format_count
 from ..voxelgrid import VoxelGrid
 
@@ -154,33 +154,6 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     return cfg
 
 
-def blocks_payload(bg: BlockGrid, atlas: Atlas) -> dict[str, Any]:
-    """Exposed blocks as base64 arrays for the page (positions int32 xyz, palette index uint16)."""
-    from ..render import face_colour_table
-
-    local = np.argwhere(bg.blocks != 0).astype(np.int64)
-    if len(local):
-        occ = np.zeros(tuple(int(d) + 2 for d in bg.dims), dtype=bool)
-        occ[1:-1, 1:-1, 1:-1] = bg.blocks != 0
-        keep = np.zeros(len(local), dtype=bool)
-        for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
-            nb = local + 1 + np.asarray(d)
-            keep |= ~occ[nb[:, 0], nb[:, 1], nb[:, 2]]
-        local = local[keep]
-    idx = bg.blocks[local[:, 0], local[:, 1], local[:, 2]].astype(np.uint16)
-    table = face_colour_table(bg, atlas)
-    colours = (np.clip(table.mean(axis=1), 0, 1) * 255 + 0.5).astype(np.uint8)  # per palette entry
-    return {
-        "count": int(len(local)),
-        "total": bg.count,
-        "dims": [int(d) for d in bg.dims],
-        "pos": base64.b64encode(local.astype("<i4").tobytes()).decode(),
-        "idx": base64.b64encode(idx.astype("<u2").tobytes()).decode(),
-        "palette": bg.palette,
-        "colours": base64.b64encode(np.ascontiguousarray(colours).tobytes()).decode(),
-    }
-
-
 class StudioSession:
     def __init__(self, model: str | Path, base: Config) -> None:
         from ..pipeline import is_vox_input
@@ -293,7 +266,7 @@ class StudioSession:
         self.timings["match"] = time.perf_counter() - t0
         self.blocks = bg
         self.report = build_report(bg, self.model.stem)
-        self.payload = blocks_payload(bg, self.atlas)
+        self.payload = face_payload(bg, self.atlas)
         if not s["palette"].get("blocks"):
             s = copy.deepcopy(s)
             s["palette"]["blocks"] = list(palette.blocks)
@@ -410,10 +383,12 @@ class StudioSession:
 
 # -- HTTP ---------------------------------------------------------------------------------------------------
 def _page_html() -> str:
+    from ..preview3d import MESH_JS
     from ..threejs import IMPORTMAP_MARKER, importmap_tag, watchdog
 
     page = resources.files("schemgen.studio").joinpath("page.html").read_text(encoding="utf-8")
-    return page.replace(IMPORTMAP_MARKER, importmap_tag()).replace("<!--THREE_WATCHDOG-->", watchdog("msg"))
+    page = page.replace(IMPORTMAP_MARKER, importmap_tag()).replace("<!--THREE_WATCHDOG-->", watchdog("msg"))
+    return page.replace("/*MESH_JS*/", MESH_JS)
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -442,18 +417,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif url.path == "/api/state":
                 self._json(s.state())
             elif url.path == "/api/blocks":
-                self._json(
-                    s.payload
-                    or {
-                        "count": 0,
-                        "total": 0,
-                        "dims": [0, 0, 0],
-                        "pos": "",
-                        "idx": "",
-                        "palette": [],
-                        "colours": "",
-                    }
-                )
+                self._json(s.payload or {"count": 0, "dims": [0, 0, 0], "atlasSize": 1})
             elif url.path == "/api/sheet.png":
                 if s.atlas.sheet_path is None:
                     self._send(404, b"no sheet", "text/plain")
