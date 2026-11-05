@@ -5,9 +5,8 @@ conversion engine: 3D model → voxels → Minecraft blocks → `.litematic` / `
 PNG previews and a block report in shulker boxes. numpy-first, built for large builds
 (hundreds of blocks per axis, millions of voxels).
 
-Status: **phase 1 (core) complete** — see `PROGRESS.md`. Modifier stack, Python script API,
-`ncrb`/`bvh_ray_thickness`, lighting, `.mcfunction`/`.nbt`/legacy `.schematic` and slice renders
-arrive in phase 2; the atlas builder, LAB and glTF in phase 3.
+Status: **phases 1–3 complete** — see `PROGRESS.md` for the gate reports and the list of
+documented deviations from ObjToSchematic v1.
 
 ## Install
 
@@ -131,6 +130,26 @@ into `<out>_slices/` for building by hand.
 Other outputs: `.schematic` (legacy MCEdit ids, stone for unsupported blocks), `.nbt`
 (structure blocks, tiled into 48³ pieces automatically), `.mcfunction` (greedy `fill` merge,
 `--datapack DIR --namespace vf` for a ready datapack), `.zip` (command-block chunks + README).
+
+## Atlases, colour spaces, glTF, .vox, viewer
+
+```sh
+# build an atlas for another Minecraft version or a resource pack (sheet PNG written next to it)
+voxelforge atlas build --jar ~/Library/Application\ Support/minecraft/versions/1.21.4/1.21.4.jar \
+  --resource-pack faithful.zip --tint plains --out atlases/mc1214.atlas.json
+voxelforge convert model.obj -o build.litematic --atlas atlases/mc1214.atlas.json
+
+voxelforge convert model.obj -o build.litematic --colour-space lab     # match in CIELAB
+voxelforge export build.litematic -o build.glb                        # atlas-textured mesh for Blender
+voxelforge export build.litematic -o voxels.glb --gltf-mode voxels    # vertex-coloured
+voxelforge convert model.vox -o build.litematic --palette wool         # MagicaVoxel in, voxelising skipped
+voxelforge view build.litematic -o build.html                          # three.js viewer, open in a browser
+```
+
+The atlas builder reproduces v1's `vanilla.atlas` to floating-point precision on the 1.20.1
+blocks and adds whatever full-cube blocks the jar has. `--version-blocks OLD.jar` keeps only
+blocks that exist in an older version; `--ignore FILE` edits the model ignore list (the bundled
+one is v1's).
 
 ## Porting an ObjToSchematic Lua script
 

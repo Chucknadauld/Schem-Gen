@@ -56,23 +56,43 @@ def face_visibility(grid: VoxelGrid) -> U8:
 class BlockMatcher:
     """Nearest-block search over a fixed subset of atlas blocks."""
 
-    def __init__(self, atlas: Atlas, block_indices: AnyArray, smoothness: float, alpha_bias: float) -> None:
+    def __init__(
+        self,
+        atlas: Atlas,
+        block_indices: AnyArray,
+        smoothness: float,
+        alpha_bias: float,
+        colour_space: str = "rgb",
+    ) -> None:
         self.atlas = atlas
         self.blocks = np.asarray(block_indices, dtype=np.int64)
         if self.blocks.size == 0:
             raise ValueError("block matcher needs at least one block")
+        if colour_space not in ("rgb", "lab"):
+            raise ValueError("colour_space must be 'rgb' or 'lab'")
         self.smoothness = float(smoothness)
         self.alpha_bias = float(alpha_bias)
+        self.colour_space = colour_space
         self._ctx: dict[int, tuple[F32, F32]] = {}
+
+    def _space(self, rgba: AnyArray) -> AnyArray:
+        """Colours in the matching space: RGB as-is, or CIELAB/100 (alpha kept as 4th channel)."""
+        c = np.asarray(rgba, dtype=np.float64)
+        if self.colour_space == "lab":
+            from .colour import lab_scaled
+
+            return np.concatenate([lab_scaled(np.clip(c[..., :3], 0, 1)), c[..., 3:4]], axis=-1)
+        return c
 
     def context(self, face_mask: int) -> tuple[F32, F32]:
         if face_mask not in self._ctx:
-            self._ctx[face_mask] = self.atlas.contextual(self.blocks, face_mask)
+            col, std = self.atlas.contextual(self.blocks, face_mask)
+            self._ctx[face_mask] = (self._space(col).astype(np.float32), std)
         return self._ctx[face_mask]
 
     def match(self, colours: AnyArray, face_vis: AnyArray) -> I64:
         """(U,4) colours + (U,) face masks → (U,) atlas block indices."""
-        cols = np.asarray(colours, dtype=np.float64).reshape(-1, 4)
+        cols = self._space(np.asarray(colours, dtype=np.float64).reshape(-1, 4))
         fv = np.asarray(face_vis, dtype=np.int64).reshape(-1)
         out = np.empty(len(cols), dtype=np.int64)
         s = self.smoothness
@@ -112,8 +132,6 @@ def assign_blocks(
     warnings: list[str] = []
     if settings.fallable not in ("replace_falling", "replace_fallable", "do_nothing"):
         raise ValueError("fallable must be replace_falling, replace_fallable or do_nothing")
-    if settings.colour_space != "rgb":
-        warnings.append(f"colour_space {settings.colour_space!r} is not implemented yet (phase 3); using rgb")
     pal_idx = np.asarray(atlas.index_of(palette.blocks), dtype=np.int64)
     n = grid.count
     if n == 0:
@@ -130,7 +148,7 @@ def assign_blocks(
     if first_pool.size == 0:
         warnings.append("palette has only fallable blocks; 'replace_fallable' cannot replace them")
         first_pool = pal_idx
-    matcher = BlockMatcher(atlas, first_pool, settings.smoothness, settings.alpha_bias)
+    matcher = BlockMatcher(atlas, first_pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
     chosen = matcher.match_memo(grid.colours, fv)
 
     # -- falling blocks ---------------------------------------------------------------
@@ -141,7 +159,7 @@ def assign_blocks(
         if pool.size == 0:
             warnings.append("palette has only fallable blocks; cannot replace falling blocks")
         else:
-            m2 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias)
+            m2 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
             chosen[falling] = m2.match_memo(grid.colours[falling], fv[falling])
     elif settings.fallable == "do_nothing" and falling.any():
         warnings.append(f"{int(falling.sum()):,} blocks will fall")
@@ -154,7 +172,7 @@ def assign_blocks(
         redo = grass_rows[covered]
         pool = pal_idx[~is_grass[pal_idx]]
         if redo.size and pool.size:
-            m3 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias)
+            m3 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
             chosen[redo] = m3.match_memo(grid.colours[redo], fv[redo])
 
     # -- pack into a BlockGrid; palette in order of first use ---------------------------------

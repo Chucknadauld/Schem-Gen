@@ -91,6 +91,11 @@ def _add_export_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--datapack", metavar="DIR", help="with a .mcfunction output: also build a datapack here")
     g.add_argument("--namespace", help="datapack namespace (default voxelforge)")
     g.add_argument("--max-commands", type=int, help="commands per .mcfunction part (default 60000)")
+    g.add_argument(
+        "--gltf-mode",
+        choices=["blocks", "voxels"],
+        help=".glb content: atlas-textured blocks or voxel colours",
+    )
 
 
 def _add_render_args(p: argparse.ArgumentParser) -> None:
@@ -189,6 +194,7 @@ def config_from_args(args: argparse.Namespace) -> Config:
     _set(e, "datapack", getattr(args, "datapack", None))
     _set(e, "namespace", getattr(args, "namespace", None))
     _set(e, "max_commands", getattr(args, "max_commands", None))
+    _set(e, "gltf_mode", getattr(args, "gltf_mode", None))
     # render / report
     r = cfg.render
     if getattr(args, "render", None):
@@ -249,8 +255,13 @@ def cmd_voxelise(args: argparse.Namespace) -> int:
     if args.dump_config:
         print(cfg.dump_yaml(), end="")
         return 0
-    mesh = stage_preprocess(stage_import(cfg), cfg)
-    grid = stage_voxel_modifiers(stage_voxelise(mesh, cfg), cfg)
+    from .pipeline import is_vox_input, stage_import_voxels
+
+    if is_vox_input(cfg):
+        grid = stage_voxel_modifiers(stage_import_voxels(cfg), cfg)
+    else:
+        mesh = stage_preprocess(stage_import(cfg), cfg)
+        grid = stage_voxel_modifiers(stage_voxelise(mesh, cfg), cfg)
     default = Path("out") / (Path(cfg.input or "model").stem + ".vf_voxels.npz")
     out = Path(args.output[0]) if args.output else default
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -286,8 +297,13 @@ def cmd_export(args: argparse.Namespace) -> int:
     if not args.output:
         print("export: -o FILE is required", file=sys.stderr)
         return 2
+    atlas = None
+    if any(str(o).lower().endswith((".glb", ".gltf")) for o in args.output):
+        from .atlas import load_atlas
+
+        atlas = load_atlas(cfg.assign.atlas)
     for out in args.output:
-        p = export_blocks(bg, out, **export_options(cfg))
+        p = export_blocks(bg, out, atlas=atlas, **export_options(cfg))
         if p.exists():
             print(f"wrote {p} ({p.stat().st_size:,} bytes)")
     for w in bg.warnings:
@@ -399,7 +415,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
         grid = stage_voxel_modifiers(generate_voxels(script, sctx), cfg)
         bg = stage_assign(grid, cfg, atlas, palette)
     bg = stage_block_modifiers(bg, cfg, atlas, palette)
-    outputs = stage_export(bg, cfg)
+    outputs = stage_export(bg, cfg, atlas)
     renders = stage_render(bg, cfg, atlas)
     report, _ = stage_report(bg, cfg)
     print(format_table(report, 15))
@@ -413,11 +429,46 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_atlas(args: argparse.Namespace) -> int:
-    print(
-        "atlas build arrives in phase 3; the vanilla atlas (MC 1.20.1, 352 blocks) is built in",
-        file=sys.stderr,
-    )
-    return 1
+    from .atlas.build_atlas import build_atlas, write_atlas
+
+    if args.action == "build":
+        if not args.jar:
+            print(
+                "atlas build: --jar PATH is required (a client jar or an unpacked assets directory)",
+                file=sys.stderr,
+            )
+            return 2
+        atlas, sheet, warnings = build_atlas(
+            args.jar,
+            args.resource_pack or [],
+            args.ignore,
+            tint=args.tint,
+            version_blocks=args.version_blocks,
+            require_blockstate=args.require_blockstate,
+        )
+        json_path, png_path = write_atlas(atlas, sheet, args.out or "out/custom.atlas.json")
+        for w in warnings:
+            print(f"warning: {w}", file=sys.stderr)
+        print(
+            f"{json_path}: {len(atlas['blocks'])} blocks, {len(atlas['textures'])} textures; sheet {png_path}"
+        )
+        return 0
+    print(f"unknown atlas action {args.action!r}", file=sys.stderr)
+    return 2
+
+
+def cmd_view(args: argparse.Namespace) -> int:
+    from .atlas import load_atlas
+    from .exporters import load_blocks
+    from .viewer import write_viewer
+
+    bg = load_blocks(args.blocks)
+    atlas = load_atlas(args.atlas or "vanilla")
+    src = Path(args.blocks)
+    out = Path(args.output[0]) if args.output else src.with_suffix(".html")
+    p = write_viewer(bg, atlas, out, src.stem)
+    print(f"{p}: open in a browser ({bg.count:,} blocks)")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -495,9 +546,29 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p)
     p.set_defaults(func=cmd_generate)
 
-    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack (phase 3)")
+    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack")
     p.add_argument("action", choices=["build"])
+    p.add_argument("--jar", help="client jar (or an unpacked directory with assets/minecraft/...)")
+    p.add_argument(
+        "--resource-pack", action="append", metavar="ZIP_OR_DIR", help="layered over the jar (repeatable)"
+    )
+    p.add_argument("--ignore", metavar="FILE", help="models ignore list (default: the bundled v1 list)")
+    p.add_argument("--tint", choices=["plains", "none"], default="plains", help="biome tint for grass/leaves")
+    p.add_argument(
+        "--version-blocks", metavar="JAR_OR_LIST", help="keep only blocks that exist in this jar / list"
+    )
+    p.add_argument("--require-blockstate", action="store_true", help="drop model names without a blockstate")
+    p.add_argument("--out", metavar="FILE", help="output <name>.atlas.json (sheet PNG written next to it)")
     p.set_defaults(func=cmd_atlas)
+
+    p = sub.add_parser(
+        "view", help="write a self-contained three.js HTML viewer for a block grid / schematic"
+    )
+    p.add_argument("blocks")
+    p.add_argument("-o", "--output", action="append")
+    p.add_argument("--atlas")
+    _add_common(p)
+    p.set_defaults(func=cmd_view)
     return parser
 
 

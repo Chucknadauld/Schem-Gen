@@ -69,6 +69,24 @@ def _warn(result: RunResult, messages: list[str]) -> None:
 
 
 # -- stage functions ----------------------------------------------------------------------------------
+def is_vox_input(config: Config) -> bool:
+    return bool(config.input) and str(config.input).lower().endswith(".vox")
+
+
+def stage_import_voxels(config: Config) -> VoxelGrid:
+    """A `.vox` input is already voxels: load it and skip preprocess/voxelise."""
+    from .importers.vox import load_vox
+
+    if not config.input:
+        raise ValueError("no input model given")
+    grid = load_vox(config.resolve_path(config.input))
+    d = grid.dims
+    log.info(
+        "Imported %s: %s voxels, dimensions %d x %d x %d", config.input, f"{grid.count:,}", d[0], d[1], d[2]
+    )
+    return grid
+
+
 def stage_import(config: Config) -> Mesh:
     if not config.input:
         raise ValueError("no input model given")
@@ -170,14 +188,15 @@ def export_options(config: Config) -> dict[str, Any]:
         "datapack": e.datapack,
         "namespace": e.namespace,
         "max_commands": e.max_commands,
+        "gltf_mode": e.gltf_mode,
         **({"name": e.name} if e.name else {}),
     }
 
 
-def stage_export(bg: BlockGrid, config: Config) -> list[Path]:
+def stage_export(bg: BlockGrid, config: Config, atlas: Atlas | None = None) -> list[Path]:
     paths = []
     for out in config.export.outputs:
-        p = export_blocks(bg, out, **export_options(config))
+        p = export_blocks(bg, out, atlas=atlas, **export_options(config))
         if p.exists():
             log.info("Wrote %s (%s bytes)", p, f"{p.stat().st_size:,}")
         paths.append(p)
@@ -306,6 +325,16 @@ def run(config: Config, progress: bool = True) -> RunResult:
             for name in ("import", "preprocess", "voxelise", "voxel modifiers"):
                 t[name] = 0.0
                 bar.update(1)
+        elif is_vox_input(config):
+            with _timed("import", t, bar):
+                grid = stage_import_voxels(config)
+            for name in ("preprocess", "voxelise"):
+                t[name] = 0.0
+                bar.update(1)
+            with _timed("voxel modifiers", t, bar):
+                grid = stage_voxel_modifiers(grid, config)
+            if config.cache:
+                _cache_store(vox_path, vkey, grid.save_npz)
         else:
             with _timed("import", t, bar):
                 mesh = stage_import(config)
@@ -339,7 +368,7 @@ def run(config: Config, progress: bool = True) -> RunResult:
                     _cache_store(blk_path, bkey, bg.save_npz)
             result.blocks = bg
         with _timed("export", t, bar):
-            result.outputs = stage_export(bg, config)
+            result.outputs = stage_export(bg, config, atlas)
             _warn(result, bg.warnings)
         if config.render.views or config.render.slices:
             with _timed("render", t, bar):

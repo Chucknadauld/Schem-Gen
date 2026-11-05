@@ -66,6 +66,7 @@ class ExportConfig:
     datapack: str | None = None
     namespace: str = "voxelforge"
     max_commands: int = 60000
+    gltf_mode: str = "blocks"  # blocks (atlas-textured) | voxels (vertex colours)
 
 
 @dataclass

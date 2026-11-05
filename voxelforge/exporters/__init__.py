@@ -13,9 +13,9 @@ from .nbt_structure import export_nbt_structure, load_nbt_structure
 from .schem import export_schem, load_schem
 from .schematic_legacy import export_schematic, load_schematic
 
-PHASE3_FORMATS = {".glb", ".gltf"}
-
 FORMAT_BY_EXT = {
+    ".glb": "gltf",
+    ".gltf": "gltf",
     ".litematic": "litematic",
     ".schem": "schem",
     ".schematic": "schematic",
@@ -31,8 +31,6 @@ def format_for(path: str | Path, fmt: str | None = None) -> str:
     if fmt:
         return fmt
     ext = Path(path).suffix.lower()
-    if ext in PHASE3_FORMATS:
-        raise NotImplementedError(f"export format {ext!r} arrives in phase 3")
     try:
         return FORMAT_BY_EXT[ext]
     except KeyError:
@@ -73,6 +71,10 @@ def export_blocks(bg: BlockGrid, path: str | Path, fmt: str | None = None, **opt
     elif kind in ("indexed_json", "uncompressed_json", "json"):
         variant = opts.get("variant", "uncompressed" if kind == "uncompressed_json" else "indexed")
         export_json(bg, path, variant=variant)
+    elif kind == "gltf":
+        from .gltf_export import export_gltf
+
+        export_gltf(bg, path, atlas=opts.get("atlas"), mode=opts.get("gltf_mode", "blocks"))
     elif kind == "npz":
         bg.save_npz(path)
     else:

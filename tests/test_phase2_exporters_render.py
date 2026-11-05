@@ -114,8 +114,8 @@ def test_mcfunction_datapack_and_command_blocks(tmp_path, grid):
     assert len(chunks) == 2 and chunks[1].count("\n") == 1
 
 
-def test_phase3_format_rejected(tmp_path, grid):
-    with pytest.raises(NotImplementedError):
+def test_glb_needs_atlas_sheet(tmp_path, grid):
+    with pytest.raises(ValueError, match="atlas"):
         export_blocks(grid, tmp_path / "x.glb")
 
 
