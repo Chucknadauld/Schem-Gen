@@ -1,11 +1,434 @@
-"""CLI entry point. Replace this stub per SPEC.md §11."""
+"""Command-line interface (SPEC §11).
 
+voxelforge convert model.obj -o build.litematic --size 120 --palette wool --render all --report
+voxelforge convert --config project.yaml
+voxelforge voxelise model.stl -o model.vf_voxels.npz
+voxelforge assign model.vf_voxels.npz -o model.vf_blocks.npz --palette concrete
+voxelforge export model.vf_blocks.npz -o model.schem
+voxelforge render build.litematic --view iso --view top
+voxelforge report build.litematic
+voxelforge palette list | show NAME | preview NAME -o sheet.png
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
 import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .config import Config
+from .modifiers import parse_modifier_string
+from .preprocess import parse_op_string
+from .render import VIEWS
 
 
-def main() -> int:
-    print("voxelforge: not implemented yet — see SPEC.md", file=sys.stderr)
+# -- shared argument groups ---------------------------------------------------------------------------
+def _add_import_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("import / preprocess")
+    g.add_argument("--image-axis", choices=["vertical", "flat"], help="orientation of an image input plane")
+    g.add_argument(
+        "--pre", action="append", metavar="OP", help="preprocess op, e.g. rotate=90,0,0 swap_yz center"
+    )
+
+
+def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("voxelise")
+    g.add_argument("--axis", choices=["x", "y", "z"], help="constraint axis (default y)")
+    g.add_argument("--size", type=int, help="voxels along the constraint axis (default 80)")
+    g.add_argument("--size-xyz", type=int, nargs=3, metavar=("W", "H", "D"), help="non-uniform fit")
+    g.add_argument("--voxel-size", type=float, help="world units per block (alternative to --size)")
+    g.add_argument("--algorithm", choices=["ray", "bvh_ray"], help="voxeliser (default ray)")
+    g.add_argument("--multisample", dest="multisample", action="store_true", default=None)
+    g.add_argument("--no-multisample", dest="multisample", action="store_false")
+    g.add_argument("--overlap", choices=["average", "first"], help="overlap rule (default average)")
+    g.add_argument("--fill-interior", action="store_true", default=None, help="flood-fill enclosed interiors")
+    g.add_argument("--vmod", action="append", metavar="MOD", help="voxel modifier, e.g. quantise:factor=5")
+    g.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise+dither")
+
+
+def _add_assign_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("assign")
+    g.add_argument("--atlas", help="atlas name or .atlas.json path (default vanilla)")
+    g.add_argument("--palette", help="preset name or palette .json (default all)")
+    g.add_argument("--include", action="append", metavar="GLOB", help="add blocks (repeatable, globs ok)")
+    g.add_argument("--exclude", action="append", metavar="GLOB", help="remove blocks (repeatable, globs ok)")
+    g.add_argument("--palette-from-counts", metavar="REPORT_JSON", help="palette = blocks used in a report")
+    g.add_argument("--smoothness", type=float, help="0.0-2.0, trades colour accuracy for flat textures")
+    g.add_argument("--fallable", choices=["replace_falling", "replace_fallable", "do_nothing"])
+    g.add_argument("--no-contextual", action="store_true", default=None, help="disable smart averaging")
+    g.add_argument("--lighting", action="store_true", default=None)
+    g.add_argument("--light-threshold", type=int)
+    g.add_argument("--colour-space", choices=["rgb", "lab"])
+    g.add_argument("--bmod", action="append", metavar="MOD", help="block modifier")
+
+
+def _add_export_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("export")
+    g.add_argument(
+        "-o", "--output", action="append", metavar="FILE", help="output file(s); format by extension"
+    )
+    g.add_argument("--mc-version", help="target Minecraft version for DataVersion (default 1.20.1)")
+    g.add_argument("--no-gzip", action="store_true", default=None, help="write uncompressed NBT (Meteor)")
+    g.add_argument(
+        "--region-max", type=int, help="split .litematic into regions of at most N blocks per axis"
+    )
+    g.add_argument("--author")
+    g.add_argument("--name")
+    g.add_argument("--description")
+    g.add_argument("--schem-version", type=int, choices=[2, 3])
+    g.add_argument("--json-variant", choices=["indexed", "uncompressed"])
+
+
+def _add_render_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("render / report")
+    g.add_argument("--render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all (repeatable)")
+    g.add_argument("--render-colours", choices=["block", "voxel"])
+    g.add_argument("--render-dir")
+    g.add_argument("--max-px", type=int)
+    g.add_argument("--scale", type=int, help="pixels per voxel")
+    g.add_argument("--no-ao", action="store_true", default=None)
+    g.add_argument(
+        "--report", action="store_true", default=None, help="print the block report and write JSON"
+    )
+
+
+def _add_common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--config", metavar="FILE", help="YAML/JSON project file")
+    p.add_argument("--seed", type=int)
+    p.add_argument("--dump-config", action="store_true", help="print the effective config and exit")
+    p.add_argument("-v", "--verbose", action="count", default=0)
+    p.add_argument("-q", "--quiet", action="store_true")
+
+
+def _set(obj: Any, attr: str, value: Any) -> None:
+    if value is not None:
+        setattr(obj, attr, value)
+
+
+def config_from_args(args: argparse.Namespace) -> Config:
+    cfg = Config.load(args.config) if getattr(args, "config", None) else Config()
+    if getattr(args, "input", None):
+        cfg.input = args.input
+    _set(cfg, "seed", getattr(args, "seed", None))
+    # import / preprocess
+    _set(cfg, "image_axis", getattr(args, "image_axis", None))
+    if getattr(args, "pre", None):
+        cfg.preprocess = [parse_op_string(s) for s in args.pre]
+    # voxelise
+    v = cfg.voxelise
+    _set(v, "constraint_axis", getattr(args, "axis", None))
+    _set(v, "size", getattr(args, "size", None))
+    _set(v, "size_xyz", getattr(args, "size_xyz", None))
+    _set(v, "voxel_size", getattr(args, "voxel_size", None))
+    _set(v, "algorithm", getattr(args, "algorithm", None))
+    _set(v, "multisample", getattr(args, "multisample", None))
+    _set(v, "overlap_rule", getattr(args, "overlap", None))
+    _set(v, "fill_interior", getattr(args, "fill_interior", None))
+    if getattr(args, "no_default_vmods", False):
+        cfg.voxel_modifiers = []
+    if getattr(args, "vmod", None):
+        cfg.voxel_modifiers = [parse_modifier_string(s) for s in args.vmod]
+    # assign
+    a = cfg.assign
+    _set(a, "atlas", getattr(args, "atlas", None))
+    _set(a, "palette", getattr(args, "palette", None))
+    if getattr(args, "palette_from_counts", None):
+        from .palette import palette_from_counts
+
+        a.palette = palette_from_counts(args.palette_from_counts).to_json()
+    if getattr(args, "include", None):
+        a.include = list(a.include) + list(args.include)
+    if getattr(args, "exclude", None):
+        a.exclude = list(a.exclude) + list(args.exclude)
+    _set(a, "smoothness", getattr(args, "smoothness", None))
+    _set(a, "fallable", getattr(args, "fallable", None))
+    if getattr(args, "no_contextual", None):
+        a.contextual_averaging = False
+    _set(a, "lighting", getattr(args, "lighting", None))
+    _set(a, "light_threshold", getattr(args, "light_threshold", None))
+    _set(a, "colour_space", getattr(args, "colour_space", None))
+    if getattr(args, "bmod", None):
+        cfg.block_modifiers = [parse_modifier_string(s) for s in args.bmod]
+    # export
+    e = cfg.export
+    if getattr(args, "output", None):
+        e.outputs = list(args.output)
+    _set(e, "mc_version", getattr(args, "mc_version", None))
+    if getattr(args, "no_gzip", None):
+        e.gzip = False
+    _set(e, "region_max", getattr(args, "region_max", None))
+    _set(e, "author", getattr(args, "author", None))
+    _set(e, "name", getattr(args, "name", None))
+    _set(e, "description", getattr(args, "description", None))
+    _set(e, "schem_version", getattr(args, "schem_version", None))
+    _set(e, "json_variant", getattr(args, "json_variant", None))
+    # render / report
+    r = cfg.render
+    if getattr(args, "render", None):
+        views: list[str] = []
+        for item in args.render:
+            views.extend(x.strip() for x in item.split(",") if x.strip())
+        r.views = views
+    _set(r, "colours", getattr(args, "render_colours", None))
+    _set(r, "out_dir", getattr(args, "render_dir", None))
+    _set(r, "max_px", getattr(args, "max_px", None))
+    _set(r, "scale", getattr(args, "scale", None))
+    if getattr(args, "no_ao", None):
+        r.ao = False
+    if getattr(args, "report", None):
+        cfg.report = True
+    return cfg
+
+
+def _setup_logging(args: argparse.Namespace) -> None:
+    level = logging.WARNING if getattr(args, "quiet", False) else logging.INFO
+    if getattr(args, "verbose", 0) >= 1:
+        level = logging.DEBUG
+    logging.basicConfig(level=level, format="%(message)s", stream=sys.stderr)
+
+
+# -- commands ---------------------------------------------------------------------------------------------
+def cmd_convert(args: argparse.Namespace) -> int:
+    from .pipeline import run, summarize
+
+    cfg = config_from_args(args)
+    if args.dump_config:
+        print(cfg.dump_yaml(), end="")
+        return 0
+    if not cfg.input:
+        print(
+            "convert: an input model is required (positional INPUT or `input:` in the config)",
+            file=sys.stderr,
+        )
+        return 2
+    if not cfg.export.outputs:
+        cfg.export.outputs = [str(Path("out") / (Path(cfg.input).stem + ".litematic"))]
+    result = run(cfg, progress=not args.quiet)
+    print(summarize(result))
+    return 0
+
+
+def cmd_voxelise(args: argparse.Namespace) -> int:
+    from .pipeline import stage_import, stage_preprocess, stage_voxel_modifiers, stage_voxelise
+
+    cfg = config_from_args(args)
+    if args.dump_config:
+        print(cfg.dump_yaml(), end="")
+        return 0
+    mesh = stage_preprocess(stage_import(cfg), cfg)
+    grid = stage_voxel_modifiers(stage_voxelise(mesh, cfg), cfg)
+    out = (
+        Path(args.output[0])
+        if args.output
+        else Path("out") / (Path(cfg.input or "model").stem + ".vf_voxels.npz")
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    grid.save_npz(out)
+    print(f"{out}: {grid.count:,} voxels, dims {tuple(int(d) for d in grid.dims)}")
+    return 0
+
+
+def cmd_assign(args: argparse.Namespace) -> int:
+    from .pipeline import load_atlas_and_palette, stage_assign, stage_block_modifiers
+    from .voxelgrid import VoxelGrid
+
+    cfg = config_from_args(args)
+    grid = VoxelGrid.load_npz(args.voxels)
+    atlas, palette = load_atlas_and_palette(cfg)
+    bg = stage_block_modifiers(stage_assign(grid, cfg, atlas, palette), cfg, atlas, palette)
+    for w in palette.warnings + bg.warnings:
+        logging.getLogger("voxelforge").warning(w)
+    out = (
+        Path(args.output[0])
+        if args.output
+        else Path(args.voxels).with_suffix("").with_suffix(".vf_blocks.npz")
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    bg.save_npz(out)
+    print(f"{out}: {bg.count:,} blocks, {len(bg.palette) - 1} block types")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    from .exporters import export_blocks, load_blocks
+    from .pipeline import export_options
+
+    cfg = config_from_args(args)
+    bg = load_blocks(args.blocks)
+    if not args.output:
+        print("export: -o FILE is required", file=sys.stderr)
+        return 2
+    for out in args.output:
+        p = export_blocks(bg, out, **export_options(cfg))
+        print(f"wrote {p} ({p.stat().st_size:,} bytes)")
+    return 0
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    from .atlas import load_atlas
+    from .exporters import load_blocks
+    from .pipeline import render_settings
+
+    cfg = config_from_args(args)
+    bg = load_blocks(args.blocks)
+    atlas = load_atlas(cfg.assign.atlas)
+    views = cfg.render.views or ["iso"]
+    if "all" in views:
+        views = list(VIEWS)
+    src = Path(args.blocks)
+    out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else src.parent
+    from .render import render_views
+
+    for p in render_views(bg, atlas, out_dir, src.stem, views, render_settings(cfg)):
+        print(p)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    from .exporters import load_blocks
+    from .report import build_report, format_table, write_json
+
+    bg = load_blocks(args.blocks)
+    report = build_report(bg, Path(args.blocks).stem)
+    print(format_table(report, args.top))
+    out = Path(args.json) if args.json else Path(args.blocks).with_suffix(".report.json")
+    write_json(report, out)
+    print(f"report JSON: {out}")
+    return 0
+
+
+def cmd_palette(args: argparse.Namespace) -> int:
+    from .atlas import load_atlas
+    from .palette import list_presets, resolve_palette
+
+    if args.action == "list":
+        atlas = load_atlas(args.atlas or "vanilla")
+        for name in list_presets():
+            try:
+                pal = resolve_palette(name, atlas)
+                print(f"{name:20s} {len(pal):4d} blocks")
+            except Exception as exc:  # noqa: BLE001
+                print(f"{name:20s} error: {exc}")
+        return 0
+    if not args.name:
+        print("palette: NAME is required for show/preview", file=sys.stderr)
+        return 2
+    atlas = load_atlas(args.atlas or "vanilla")
+    pal = resolve_palette(args.name, atlas, args.include, args.exclude)
+    for w in pal.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    if args.action == "show":
+        print(f"# {pal.name}: {len(pal)} blocks")
+        for b in pal.blocks:
+            print(b)
+        return 0
+    from .swatch import palette_sheet
+
+    out = Path(args.output[0]) if args.output else Path("out") / f"palette_{pal.name}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    palette_sheet(pal, atlas).save(out)
+    print(out)
+    return 0
+
+
+def cmd_atlas(args: argparse.Namespace) -> int:
+    print(
+        "atlas build arrives in phase 3; the vanilla atlas (MC 1.20.1, 352 blocks) is built in",
+        file=sys.stderr,
+    )
     return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="voxelforge", description="3D model → Minecraft schematic pipeline")
+    parser.add_argument("--version", action="version", version=f"voxelforge {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("convert", help="model → schematic in one go")
+    p.add_argument("input", nargs="?", help="model file (.obj/.stl/.glb/.gltf/.png/.jpg)")
+    for add in (
+        _add_import_args,
+        _add_voxelise_args,
+        _add_assign_args,
+        _add_export_args,
+        _add_render_args,
+        _add_common,
+    ):
+        add(p)
+    p.set_defaults(func=cmd_convert)
+
+    p = sub.add_parser("voxelise", help="model → voxel grid .npz")
+    p.add_argument("input", nargs="?")
+    for add in (_add_import_args, _add_voxelise_args, _add_common):
+        add(p)
+    p.add_argument("-o", "--output", action="append", metavar="FILE")
+    p.set_defaults(func=cmd_voxelise)
+
+    p = sub.add_parser("assign", help="voxel grid .npz → block grid .npz")
+    p.add_argument("voxels")
+    for add in (_add_assign_args, _add_common):
+        add(p)
+    p.add_argument("-o", "--output", action="append", metavar="FILE")
+    p.set_defaults(func=cmd_assign)
+
+    p = sub.add_parser("export", help="block grid (.npz/.litematic/.schem/.json) → file(s)")
+    p.add_argument("blocks")
+    for add in (_add_export_args, _add_common):
+        add(p)
+    p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("render", help="PNG previews of a block grid or schematic")
+    p.add_argument("blocks")
+    p.add_argument("--view", dest="render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all")
+    p.add_argument("--render-colours", choices=["block", "voxel"])
+    p.add_argument("--render-dir", "--out-dir", dest="render_dir")
+    p.add_argument("--max-px", type=int)
+    p.add_argument("--scale", type=int)
+    p.add_argument("--no-ao", action="store_true", default=None)
+    p.add_argument("--atlas")
+    _add_common(p)
+    p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("report", help="block counts in shulkers/stacks")
+    p.add_argument("blocks")
+    p.add_argument("--json", metavar="FILE")
+    p.add_argument("--top", type=int)
+    _add_common(p)
+    p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("palette", help="list / show / preview palettes")
+    p.add_argument("action", choices=["list", "show", "preview"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("--atlas")
+    p.add_argument("--include", action="append")
+    p.add_argument("--exclude", action="append")
+    p.add_argument("-o", "--output", action="append")
+    _add_common(p)
+    p.set_defaults(func=cmd_palette)
+
+    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack (phase 3)")
+    p.add_argument("action", choices=["build"])
+    p.set_defaults(func=cmd_atlas)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    _setup_logging(args)
+    try:
+        return int(args.func(args))
+    except NotImplementedError as exc:
+        print(f"not yet: {exc}", file=sys.stderr)
+        return 3
+    except (ValueError, FileNotFoundError) as exc:
+        if getattr(args, "verbose", 0):
+            raise
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "name": "natural-stone",
+ "include": [
+  "minecraft:stone", "minecraft:smooth_stone", "minecraft:cobblestone", "minecraft:mossy_cobblestone",
+  "minecraft:stone_bricks", "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:chiseled_stone_bricks",
+  "minecraft:andesite", "minecraft:polished_andesite", "minecraft:diorite", "minecraft:polished_diorite",
+  "minecraft:granite", "minecraft:polished_granite",
+  "minecraft:deepslate", "minecraft:cobbled_deepslate", "minecraft:polished_deepslate", "minecraft:deepslate_bricks",
+  "minecraft:deepslate_tiles", "minecraft:chiseled_deepslate", "minecraft:cracked_deepslate_bricks", "minecraft:cracked_deepslate_tiles",
+  "minecraft:tuff", "minecraft:calcite", "minecraft:dripstone_block",
+  "minecraft:sandstone", "minecraft:smooth_sandstone", "minecraft:cut_sandstone", "minecraft:chiseled_sandstone",
+  "minecraft:red_sandstone", "minecraft:smooth_red_sandstone", "minecraft:cut_red_sandstone", "minecraft:chiseled_red_sandstone",
+  "minecraft:basalt", "minecraft:polished_basalt", "minecraft:smooth_basalt",
+  "minecraft:blackstone", "minecraft:polished_blackstone", "minecraft:polished_blackstone_bricks",
+  "minecraft:end_stone", "minecraft:end_stone_bricks", "minecraft:netherrack"
+ ]
+}

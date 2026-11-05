@@ -1,0 +1,6 @@
+{
+ "version": 1,
+ "name": "terracotta",
+ "include": ["minecraft:terracotta", "minecraft:*_terracotta"],
+ "exclude": ["minecraft:*_glazed_terracotta"]
+}
