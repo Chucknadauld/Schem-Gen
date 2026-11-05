@@ -7,7 +7,7 @@ A palette file is JSON:
      "inherit": "schematic-friendly"}
 
 Globs are expanded against the atlas's block list (in atlas order). Presets live in
-`voxelforge/palettes/*.json`; v1's `all`, `colourful`, `greyscale` and `schematic-friendly`
+`schemgen/palettes/*.json`; v1's `all`, `colourful`, `greyscale` and `schematic-friendly`
 are ported verbatim.
 """
 
@@ -53,7 +53,7 @@ class Palette:
 
 
 def presets_dir() -> Path:
-    return Path(str(resources.files("voxelforge").joinpath("palettes")))
+    return Path(str(resources.files("schemgen").joinpath("palettes")))
 
 
 def list_presets() -> list[str]:

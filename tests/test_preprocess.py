@@ -3,13 +3,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import CUBE_TRIS, CUBE_VERTS, solid_mesh
-from voxelforge.preprocess import (
+from schemgen.preprocess import (
     PreprocessContext,
     apply_preprocess,
     parse_op_string,
     rotation_matrix,
 )
+from tests.conftest import CUBE_TRIS, CUBE_VERTS, solid_mesh
 
 
 def test_parse_op_string():

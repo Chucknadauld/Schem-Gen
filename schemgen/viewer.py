@@ -14,7 +14,7 @@ from .blockgrid import BlockGrid
 from .render import face_colour_table
 
 _TEMPLATE = """<!doctype html>
-<html><head><meta charset="utf-8"><title>voxelforge viewer</title>
+<html><head><meta charset="utf-8"><title>Schem Gen viewer</title>
 <style>html,body{margin:0;height:100%;background:#202020;color:#ddd;font:13px system-ui}
 #hud{position:fixed;left:10px;top:10px;background:rgba(0,0,0,.55);padding:8px 10px;border-radius:6px}
 #hud input{width:220px;vertical-align:middle}</style>

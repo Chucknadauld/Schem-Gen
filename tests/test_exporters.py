@@ -7,11 +7,11 @@ import nbtlib
 import numpy as np
 import pytest
 
-from voxelforge.blockgrid import BlockGrid
-from voxelforge.exporters import export_blocks, load_blocks
-from voxelforge.exporters.blockstate import block_state_string, parse_block_state
-from voxelforge.exporters.litematic import bits_per_entry, pack_bits, unpack_bits, yzx_flat
-from voxelforge.exporters.schem import varint_decode, varint_encode
+from schemgen.blockgrid import BlockGrid
+from schemgen.exporters import export_blocks, load_blocks
+from schemgen.exporters.blockstate import block_state_string, parse_block_state
+from schemgen.exporters.litematic import bits_per_entry, pack_bits, unpack_bits, yzx_flat
+from schemgen.exporters.schem import varint_decode, varint_encode
 
 PALETTE = [
     "minecraft:air",

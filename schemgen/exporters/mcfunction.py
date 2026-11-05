@@ -130,7 +130,7 @@ def export_mcfunction(
     path: str | Path,
     mc_version: str | int = DEFAULT_MC_VERSION,
     datapack: str | Path | None = None,
-    namespace: str = "voxelforge",
+    namespace: str = "schemgen",
     max_commands: int = 60000,
     **_: Any,
 ) -> list[Path]:
@@ -153,7 +153,7 @@ def export_mcfunction(
     fdir.mkdir(parents=True, exist_ok=True)
     name = path.stem
     mcmeta = root / "pack.mcmeta"
-    meta = {"pack": {"pack_format": pack_format_for(mc_version), "description": f"voxelforge build {name}"}}
+    meta = {"pack": {"pack_format": pack_format_for(mc_version), "description": f"schemgen build {name}"}}
     mcmeta.write_text(json.dumps(meta) + "\n")
     written.append(mcmeta)
     parts = [lines[i : i + max_commands] for i in range(0, len(lines), max_commands)] or [[]]
@@ -196,7 +196,7 @@ def command_block_chunks(lines: list[str], max_chars: int = COMMAND_BLOCK_CHARS)
     return chunks
 
 
-README = """voxelforge command-block export
+README = """schemgen command-block export
 ================================
 
 Each commands_N.txt holds up to 32,500 characters of commands, one per line, relative to the

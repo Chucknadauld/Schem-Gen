@@ -12,7 +12,7 @@ floats raise, as in OtS. Colours are (r, g, b) or (r, g, b, a) ints in 0–255.
     def apply(bl, ctx):
         bl.for_each(lambda b: bl.set(b.pos, "minecraft:stone") if b.pos[1] == 0 else None)
 
-Scripts can also be generators: start from an empty grid (`voxelforge generate --script`).
+Scripts can also be generators: start from an empty grid (`schemgen generate --script`).
 """
 
 from __future__ import annotations

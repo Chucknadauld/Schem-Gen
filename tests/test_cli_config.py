@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 import yaml
 
+from schemgen.cli import main
+from schemgen.config import DEFAULT_VOXEL_MODIFIERS, Config
+from schemgen.exporters import load_blocks
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, write_obj
-from voxelforge.cli import main
-from voxelforge.config import DEFAULT_VOXEL_MODIFIERS, Config
-from voxelforge.exporters import load_blocks
 
 
 def _cube_obj(tmp_path):

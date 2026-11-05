@@ -56,4 +56,4 @@ def load_json(path: str | Path) -> BlockGrid:
     if isinstance(data, list):
         coords = np.asarray([[d["x"], d["y"], d["z"]] for d in data], dtype=np.int64).reshape(-1, 3)
         return BlockGrid.from_sparse(coords, [str(d["block_name"]) for d in data])
-    raise ValueError(f"{path}: not a voxelforge JSON export")
+    raise ValueError(f"{path}: not a schemgen JSON export")

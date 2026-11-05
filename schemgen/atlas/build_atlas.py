@@ -97,7 +97,7 @@ TINTS: dict[str, tuple[float, float, float]] = {
 
 
 def default_ignore_file() -> Path:
-    return Path(str(resources.files("voxelforge.atlas").joinpath("data/models-ignore-list.txt")))
+    return Path(str(resources.files("schemgen.atlas").joinpath("data/models-ignore-list.txt")))
 
 
 @dataclass

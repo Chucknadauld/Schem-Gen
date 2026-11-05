@@ -5,18 +5,17 @@ import json
 import numpy as np
 import pytest
 
-from tests.conftest import grid_from
-from voxelforge.assign import AssignSettings, assign_blocks
-from voxelforge.blockgrid import BlockGrid
-from voxelforge.modifiers import (
+from schemgen.assign import AssignSettings, assign_blocks
+from schemgen.blockgrid import BlockGrid
+from schemgen.modifiers import (
     ModifierContext,
     apply_block_modifiers,
     apply_voxel_modifiers,
     parse_modifier_string,
 )
-from voxelforge.modifiers.voxel.colour_ops import influence_radius, load_colour_list, write_colour_list
-from voxelforge.palette import resolve_palette
-from voxelforge.scripting import (
+from schemgen.modifiers.voxel.colour_ops import influence_radius, load_colour_list, write_colour_list
+from schemgen.palette import resolve_palette
+from schemgen.scripting import (
     BlocksAPI,
     ScriptContext,
     VoxelsAPI,
@@ -24,6 +23,7 @@ from voxelforge.scripting import (
     run_block_script,
     run_voxel_script,
 )
+from tests.conftest import grid_from
 
 
 def _rgb_grid():

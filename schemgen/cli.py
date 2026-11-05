@@ -1,14 +1,14 @@
 """Command-line interface (SPEC §11).
 
-voxelforge convert model.obj -o build.litematic --size 120 --palette wool --render all --report
-voxelforge convert --config project.yaml
-voxelforge voxelise model.stl -o model.vf_voxels.npz
-voxelforge assign model.vf_voxels.npz -o model.vf_blocks.npz --palette concrete
-voxelforge export model.vf_blocks.npz -o model.schem -o model.mcfunction --datapack out/pack
-voxelforge render build.litematic --view iso --view top --slices --ghost
-voxelforge report build.litematic
-voxelforge palette list | show NAME | preview NAME -o sheet.png
-voxelforge generate --script heart.py -o heart.litematic --palette wool
+schemgen convert model.obj -o build.litematic --size 120 --palette wool --render all --report
+schemgen convert --config project.yaml
+schemgen voxelise model.stl -o model.vf_voxels.npz
+schemgen assign model.vf_voxels.npz -o model.vf_blocks.npz --palette concrete
+schemgen export model.vf_blocks.npz -o model.schem -o model.mcfunction --datapack out/pack
+schemgen render build.litematic --view iso --view top --slices --ghost
+schemgen report build.litematic
+schemgen palette list | show NAME | preview NAME -o sheet.png
+schemgen generate --script heart.py -o heart.litematic --palette wool
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def _add_export_args(p: argparse.ArgumentParser) -> None:
         "--no-nbt-tile", action="store_true", default=None, help="write one oversized structure .nbt"
     )
     g.add_argument("--datapack", metavar="DIR", help="with a .mcfunction output: also build a datapack here")
-    g.add_argument("--namespace", help="datapack namespace (default voxelforge)")
+    g.add_argument("--namespace", help="datapack namespace (default schemgen)")
     g.add_argument("--max-commands", type=int, help="commands per .mcfunction part (default 60000)")
     g.add_argument(
         "--gltf-mode",
@@ -291,7 +291,7 @@ def cmd_assign(args: argparse.Namespace) -> int:
     atlas, palette = load_atlas_and_palette(cfg)
     bg = stage_block_modifiers(stage_assign(grid, cfg, atlas, palette), cfg, atlas, palette)
     for w in palette.warnings + bg.warnings:
-        logging.getLogger("voxelforge").warning(w)
+        logging.getLogger("schemgen").warning(w)
     out = Path(args.output[0]) if args.output else Path(args.voxels).parent / "blocks.npz"
     out.parent.mkdir(parents=True, exist_ok=True)
     bg.save_npz(out)
@@ -465,7 +465,7 @@ def cmd_config(args: argparse.Namespace) -> int:
         except FileExistsError as exc:
             print(str(exc), file=sys.stderr)
             return 1
-        print(f"wrote {p} — edit it; `voxelforge config show` prints the effective settings")
+        print(f"wrote {p} — edit it; `schemgen config show` prints the effective settings")
         return 0
     if args.action == "path":
         print(user_config_path())
@@ -476,7 +476,7 @@ def cmd_config(args: argparse.Namespace) -> int:
         for label, path in sources:
             print(f"#   {label}: {path}", file=sys.stderr)
     else:
-        print("# no settings files found; run `voxelforge config init`", file=sys.stderr)
+        print("# no settings files found; run `schemgen config init`", file=sys.stderr)
     print(load_layered(getattr(args, "config", None)).dump_yaml(), end="")
     return 0
 
@@ -527,8 +527,8 @@ def cmd_view(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="voxelforge", description="3D model → Minecraft schematic pipeline")
-    parser.add_argument("--version", action="version", version=f"voxelforge {__version__}")
+    parser = argparse.ArgumentParser(prog="schemgen", description="3D model → Minecraft schematic pipeline")
+    parser.add_argument("--version", action="version", version=f"schemgen {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("convert", help="model → schematic in one go")

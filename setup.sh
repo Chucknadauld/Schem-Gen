@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup. Run from inside the voxelforge/ folder: ./setup.sh
+# One-time setup. Run from inside the schemgen/ folder: ./setup.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -21,7 +21,7 @@ mkdir -p out
 if [ ! -d .git ]; then
   git init -q
   git add -A
-  git commit -qm "voxelforge: starter (spec, reference assets, config)"
+  git commit -qm "schemgen: starter (spec, reference assets, config)"
 fi
 
 # 4. Sanity

@@ -4,11 +4,11 @@ import json
 
 import yaml
 
+from schemgen.cli import main
+from schemgen.config import Config
+from schemgen.exporters import load_blocks
+from schemgen.pipeline import block_cache_key, cache_paths, run, voxel_cache_key
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, write_obj
-from voxelforge.cli import main
-from voxelforge.config import Config
-from voxelforge.exporters import load_blocks
-from voxelforge.pipeline import block_cache_key, cache_paths, run, voxel_cache_key
 
 
 def _cube_obj(tmp_path):

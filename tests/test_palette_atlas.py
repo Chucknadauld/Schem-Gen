@@ -5,9 +5,9 @@ import json
 import numpy as np
 import pytest
 
-from voxelforge.atlas import FACE_NAMES
-from voxelforge.atlas.atlas import ALL_FACES
-from voxelforge.palette import list_presets, palette_from_counts, resolve_palette
+from schemgen.atlas import FACE_NAMES
+from schemgen.atlas.atlas import ALL_FACES
+from schemgen.palette import list_presets, palette_from_counts, resolve_palette
 
 
 def test_atlas_loads_vanilla(atlas):

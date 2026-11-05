@@ -3,15 +3,15 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.conftest import grid_from
-from voxelforge.modifiers import (
+from schemgen.modifiers import (
     ModifierContext,
     apply_voxel_modifiers,
     normalise_modifier,
     parse_modifier_string,
 )
-from voxelforge.modifiers.voxel.dither import BAYER_4x4x4, ordered_offsets
-from voxelforge.modifiers.voxel.quantise import bin_colours
+from schemgen.modifiers.voxel.dither import BAYER_4x4x4, ordered_offsets
+from schemgen.modifiers.voxel.quantise import bin_colours
+from tests.conftest import grid_from
 
 
 def test_parse_modifier_strings():
@@ -84,7 +84,7 @@ def test_unknown_modifiers():
     g = grid_from([[0, 0, 0]], [[1, 1, 1, 1]])
     with pytest.raises(ValueError, match="Unknown voxel modifier"):
         apply_voxel_modifiers(g, ["sparkle"])
-    from voxelforge.modifiers import apply_block_modifiers
+    from schemgen.modifiers import apply_block_modifiers
 
     with pytest.raises(ValueError, match="Unknown block modifier"):
         apply_block_modifiers(None, ["sparkle"])  # type: ignore[arg-type]

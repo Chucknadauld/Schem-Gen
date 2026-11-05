@@ -1,9 +1,9 @@
-# voxelforge — quick guide
+# Schem Gen — quick guide
 
 ## The one command
 
 ```sh
-uv run voxelforge convert MODEL -o out/NAME --size 250 --palette survival-cheap --render all --report --install
+uv run schemgen convert MODEL -o out/NAME --size 250 --palette survival-cheap --render all --report --install
 ```
 
 `MODEL` is a `.obj`, `.stl`, `.glb`/`.gltf`, `.png`/`.jpg` (pixel art) or `.vox`. Everything the
@@ -24,7 +24,7 @@ formats. Without `-o` the folder is named after the model.
 ## Studio — tweak live, then export
 
 ```sh
-uv run voxelforge studio MODEL --size 250 --palette survival-cheap
+uv run schemgen studio MODEL --size 250 --palette survival-cheap
 ```
 
 Opens a page in your browser with the full-size build in 3D (drag to orbit, wheel to zoom) and
@@ -34,14 +34,14 @@ palette editor (texture swatches, search, all/none/invert, paste a list of block
 per-block **bias** slider that makes the matcher use a block more or less, and **save palette**,
 which makes it a name you can use with `--palette`). The "Blocks needed" panel updates live.
 **Export full run** writes the normal run folder plus `project.yaml`; re-create the exact result
-later with `voxelforge convert --config out/NAME/project.yaml`.
+later with `schemgen convert --config out/NAME/project.yaml`.
 
 ## Your settings file
 
-`voxelforge config init` writes `~/.voxelforge/config.yaml` with commented examples. Put your
+`schemgen config init` writes `~/.schemgen/config.yaml` with commented examples. Put your
 Minecraft schematics folder, default size, palette or anything else there; flags still win.
-`voxelforge config show` prints what is in effect. A `voxelforge.yaml` in the current folder
-layers on top for a project. Saved palettes live in `~/.voxelforge/palettes/`.
+`schemgen config show` prints what is in effect. A `schemgen.yaml` in the current folder
+layers on top for a project. Saved palettes live in `~/.schemgen/palettes/`.
 
 ## Typical workflow
 
@@ -69,7 +69,7 @@ layers on top for a project. Saved palettes live in `~/.voxelforge/palettes/`.
 **Colours → blocks**
 - `--palette NAME|file.json` — allowed blocks. Presets: `all`, `colourful`, `greyscale`, `schematic-friendly`,
   `obsidian-only`, `wool`, `concrete`, `terracotta`, `natural-stone`, `survival-cheap`, `greys-and-blacks`.
-  `voxelforge palette list|show NAME|preview NAME` to see them.
+  `schemgen palette list|show NAME|preview NAME` to see them.
 - `--include GLOB` / `--exclude GLOB` — tweak a palette (`--exclude "*_terracotta"`), repeatable.
 - `--palette-from-counts report.json` — palette = the blocks a previous build used.
 - `--smoothness 0..2` — higher prefers flat-looking blocks (concrete, wool) over noisy ones (default 0.2).
@@ -103,12 +103,12 @@ layers on top for a project. Saved palettes live in `~/.voxelforge/palettes/`.
 ## Other commands
 
 ```sh
-voxelforge render  out/NAME/NAME.litematic --view iso            # previews of an existing schematic
-voxelforge report  out/NAME/NAME.litematic                        # block list of an existing schematic
-voxelforge view    out/NAME/NAME.litematic                        # writes viewer.html next to it
-voxelforge export  out/NAME/NAME.litematic -o out/NAME/NAME.schem # convert between formats
-voxelforge palette list | show wool | preview wool                # palettes
-voxelforge atlas build --jar ~/Library/Application\ Support/minecraft/versions/1.21.4/1.21.4.jar --out atlases/mc1214.atlas.json
-voxelforge generate --script heart.py -o out/heart --palette wool  # build from a Python script instead of a model
-voxelforge voxelise MODEL -o v.npz / assign v.npz -o b.npz / export b.npz -o x.litematic   # stage by stage
+schemgen render  out/NAME/NAME.litematic --view iso            # previews of an existing schematic
+schemgen report  out/NAME/NAME.litematic                        # block list of an existing schematic
+schemgen view    out/NAME/NAME.litematic                        # writes viewer.html next to it
+schemgen export  out/NAME/NAME.litematic -o out/NAME/NAME.schem # convert between formats
+schemgen palette list | show wool | preview wool                # palettes
+schemgen atlas build --jar ~/Library/Application\ Support/minecraft/versions/1.21.4/1.21.4.jar --out atlases/mc1214.atlas.json
+schemgen generate --script heart.py -o out/heart --palette wool  # build from a Python script instead of a model
+schemgen voxelise MODEL -o v.npz / assign v.npz -o b.npz / export b.npz -o x.litematic   # stage by stage
 ```

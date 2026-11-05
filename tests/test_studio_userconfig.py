@@ -7,15 +7,15 @@ import urllib.request
 import numpy as np
 import pytest
 
+from schemgen.assign import AssignSettings, BlockMatcher, assign_blocks
+from schemgen.cli import main
+from schemgen.config import Config
+from schemgen.modifiers import apply_voxel_modifiers
+from schemgen.modifiers.voxel.adjust import adjust_colours
+from schemgen.palette import Palette, resolve_palette
+from schemgen.studio import DEFAULT_SETTINGS, StudioSession, make_server, settings_to_config
+from schemgen.userconfig import load_layered, merge, palette_search_dirs
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, grid_from, write_obj
-from voxelforge.assign import AssignSettings, BlockMatcher, assign_blocks
-from voxelforge.cli import main
-from voxelforge.config import Config
-from voxelforge.modifiers import apply_voxel_modifiers
-from voxelforge.modifiers.voxel.adjust import adjust_colours
-from voxelforge.palette import Palette, resolve_palette
-from voxelforge.studio import DEFAULT_SETTINGS, StudioSession, make_server, settings_to_config
-from voxelforge.userconfig import load_layered, merge, palette_search_dirs
 
 
 # -- adjust / auto_levels ----------------------------------------------------------------------------
@@ -66,14 +66,14 @@ def test_palette_file_carries_bias(tmp_path, atlas):
 
 # -- user config ------------------------------------------------------------------------------------------
 def test_user_config_layering(tmp_path, monkeypatch):
-    monkeypatch.setenv("VOXELFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SCHEMGEN_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     assert load_layered() == Config()
     assert main(["config", "init"]) == 0
     user = tmp_path / "home" / "config.yaml"
     assert user.exists() and main(["config", "init"]) == 1  # refuses to overwrite without --force
     user.write_text("voxelise:\n  size: 123\nexport:\n  install_dir: /tmp/schem\npalettes_dir: ~/pals\n")
-    (tmp_path / "voxelforge.yaml").write_text("voxelise:\n  algorithm: bvh_ray\n")
+    (tmp_path / "schemgen.yaml").write_text("voxelise:\n  algorithm: bvh_ray\n")
     cfg = load_layered()
     assert (
         cfg.voxelise.size == 123
@@ -122,7 +122,7 @@ def test_settings_roundtrip_to_config():
 
 
 def test_studio_session_and_http(tmp_path, monkeypatch):
-    monkeypatch.setenv("VOXELFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("SCHEMGEN_HOME", str(tmp_path / "home"))
     monkeypatch.chdir(tmp_path)
     obj = _cube_obj(tmp_path)
     base = Config()
@@ -166,7 +166,7 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
     try:
         base_url = f"http://127.0.0.1:{port}"
         page = urllib.request.urlopen(base_url + "/").read().decode()
-        assert "voxelforge studio" in page
+        assert "Schem Gen studio" in page
         state = json.loads(urllib.request.urlopen(base_url + "/api/state").read())
         assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and len(state["atlas"]) == 352
         blocks = json.loads(urllib.request.urlopen(base_url + "/api/blocks").read())

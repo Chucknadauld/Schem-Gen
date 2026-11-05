@@ -3,12 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from schemgen.assign import AssignSettings, assign_blocks
+from schemgen.constants import EMISSIVE_BLOCKS
+from schemgen.lighting import LightMap, add_light_to_darkness
+from schemgen.palette import resolve_palette
+from schemgen.voxelise import VoxeliseSettings, voxelise
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, grid_from, solid_mesh
-from voxelforge.assign import AssignSettings, assign_blocks
-from voxelforge.constants import EMISSIVE_BLOCKS
-from voxelforge.lighting import LightMap, add_light_to_darkness
-from voxelforge.palette import resolve_palette
-from voxelforge.voxelise import VoxeliseSettings, voxelise
 
 
 def test_ncrb_cube_dims_and_offsets():
@@ -134,8 +134,8 @@ def test_lighting_via_assign_settings_and_palette_fallback(atlas):
 
 @pytest.mark.parametrize("algorithm", ["ncrb", "bvh_ray_thickness", "solid"])
 def test_new_algorithms_on_skull(algorithm):
+    from schemgen.importers import load_mesh
     from tests.conftest import SAMPLES
-    from voxelforge.importers import load_mesh
 
     mesh = load_mesh(SAMPLES / "skull.obj")
     g = voxelise(mesh, VoxeliseSettings(algorithm=algorithm, size=40, multisample=False))

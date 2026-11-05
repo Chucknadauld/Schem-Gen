@@ -1,8 +1,8 @@
-"""voxelforge — 3D model → Minecraft schematic pipeline (ObjToSchematic recreation). See SPEC.md.
+"""schemgen — 3D model → Minecraft schematic pipeline (ObjToSchematic recreation). See SPEC.md.
 
 Typical library use::
 
-    from voxelforge import Config, run
+    from schemgen import Config, run
     result = run(Config(input="model.obj", export=ExportConfig(outputs=["model.litematic"])))
 
 or stage by stage::

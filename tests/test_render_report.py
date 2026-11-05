@@ -4,9 +4,9 @@ import json
 
 import numpy as np
 
-from voxelforge.blockgrid import BlockGrid
-from voxelforge.render import VIEWS, RenderSettings, face_ao, render_view
-from voxelforge.report import breakdown, build_report, format_count, format_text, write_json, write_text
+from schemgen.blockgrid import BlockGrid
+from schemgen.render import VIEWS, RenderSettings, face_ao, render_view
+from schemgen.report import breakdown, build_report, format_count, format_text, write_json, write_text
 
 
 def _grid():

@@ -74,7 +74,7 @@ class Atlas:
 
 
 def _data_dir() -> Path:
-    return Path(str(resources.files("voxelforge.atlas").joinpath("data")))
+    return Path(str(resources.files("schemgen.atlas").joinpath("data")))
 
 
 def resolve_atlas_path(name_or_path: str | Path) -> Path:

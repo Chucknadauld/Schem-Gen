@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 import trimesh
 
+from schemgen.mesh import Mesh, SolidMaterial, TexturedMaterial, Transparency
+from schemgen.voxelise import VoxeliseSettings, fit_mesh, lattice_hits, sample_texture, voxelise
+from schemgen.voxelise.fill import fill_interior, hollow, interior_mask
 from tests.conftest import solid_mesh
-from voxelforge.mesh import Mesh, SolidMaterial, TexturedMaterial, Transparency
-from voxelforge.voxelise import VoxeliseSettings, fit_mesh, lattice_hits, sample_texture, voxelise
-from voxelforge.voxelise.fill import fill_interior, hollow, interior_mask
 
 
 def test_fit_mesh_scale_and_parity(cube_mesh):

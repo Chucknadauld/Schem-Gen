@@ -3,8 +3,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from schemgen.voxelgrid import VoxelGrid, decode_keys, encode_keys, js_round
 from tests.conftest import grid_from
-from voxelforge.voxelgrid import VoxelGrid, decode_keys, encode_keys, js_round
 
 
 def test_keys_roundtrip_and_js_round():

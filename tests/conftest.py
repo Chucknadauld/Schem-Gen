@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from voxelforge.atlas import Atlas, load_atlas
-from voxelforge.mesh import Mesh, SolidMaterial
-from voxelforge.voxelgrid import VoxelGrid
+from schemgen.atlas import Atlas, load_atlas
+from schemgen.mesh import Mesh, SolidMaterial
+from schemgen.voxelgrid import VoxelGrid
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"

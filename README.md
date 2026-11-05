@@ -1,4 +1,4 @@
-# voxelforge
+# Schem Gen
 
 A scriptable Python recreation of the [ObjToSchematic](https://github.com/LucasDower/ObjToSchematic)
 conversion engine: 3D model → voxels → Minecraft blocks → `.litematic` / `.schem` / JSON, with
@@ -9,39 +9,39 @@ Status: **phases 1–3 complete** — see `PROGRESS.md` for the gate reports and
 documented deviations from ObjToSchematic v1.
 
 **New here? Read `USAGE.md`** — a one-page guide to the workflow and every flag.
-For interactive tuning run `voxelforge studio MODEL`: a local page with live sliders, a palette
+For interactive tuning run `schemgen studio MODEL`: a local page with live sliders, a palette
 editor with per-block bias, and one-click export of a reproducible `project.yaml`.
 
 ## Install
 
 ```sh
 uv sync --group dev          # or: pip install -e .
-uv run voxelforge --help
+uv run schemgen --help
 ```
 
 ## CLI
 
 ```sh
 # model → schematic, previews and a block report
-voxelforge convert model.stl -o build.litematic \
+schemgen convert model.stl -o build.litematic \
   --axis y --size 250 --algorithm bvh_ray --multisample --overlap average \
   --pre swap_yz --pre rotate=0,90,0 --pre center \
   --vmod quantise:factor=32 --vmod dither:mode=ordered,magnitude=32 \
   --palette obsidian-only --smoothness 0.2 --fallable replace_falling \
   --render all --report
 
-voxelforge convert --config buddha.yaml          # the same run as a project file
-voxelforge convert model.obj --dump-config       # print the effective config (YAML)
+schemgen convert --config buddha.yaml          # the same run as a project file
+schemgen convert model.obj --dump-config       # print the effective config (YAML)
 
 # stage by stage
-voxelforge voxelise model.obj -o model.vf_voxels.npz --size 120
-voxelforge assign model.vf_voxels.npz -o model.vf_blocks.npz --palette wool --smoothness 0.5
-voxelforge export model.vf_blocks.npz -o model.litematic -o model.schem
+schemgen voxelise model.obj -o model.vf_voxels.npz --size 120
+schemgen assign model.vf_voxels.npz -o model.vf_blocks.npz --palette wool --smoothness 0.5
+schemgen export model.vf_blocks.npz -o model.litematic -o model.schem
 
 # look before you place
-voxelforge render build.litematic --view iso --view top --render-colours block
-voxelforge report build.litematic
-voxelforge palette list | show wool | preview survival-cheap -o sheet.png
+schemgen render build.litematic --view iso --view top --render-colours block
+schemgen report build.litematic
+schemgen palette list | show wool | preview survival-cheap -o sheet.png
 ```
 
 Every run writes into **one folder**: `-o out/NAME` (or `-o out/NAME.litematic`) produces
@@ -52,7 +52,7 @@ Every run writes into **one folder**: `-o out/NAME` (or `-o out/NAME.litematic`)
 Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png`/`.jpg`
 (pixel-art plane, `--image-axis vertical|flat`). Outputs by extension: `.litematic`
 (Litematica/FAWE), `.schem` (Sponge v2, `--schem-version 3`), `.json` (indexed or
-`--json-variant uncompressed`), `.npz` (voxelforge block grid). `--no-gzip` writes plain NBT
+`--json-variant uncompressed`), `.npz` (schemgen block grid). `--no-gzip` writes plain NBT
 (Meteor Client), `--region-max 256` splits a huge `.litematic` into regions,
 `--mc-version 1.21` sets the DataVersion.
 
@@ -101,7 +101,7 @@ report.json` builds one from what a previous build used.
 ## Library
 
 ```python
-from voxelforge import *
+from schemgen import *
 
 mesh = load_mesh("model.obj")
 grid = voxelise(mesh, VoxeliseSettings(size=120, algorithm="bvh_ray"))
@@ -125,7 +125,7 @@ voxel grid before block assignment: `quantise`, `dither`, `noise`, `palette_snap
 `replace`, `restrict`, `merge_rare`, `strip_unsupported`, `script`.
 
 ```sh
-voxelforge convert model.stl -o build.litematic --size 200 \
+schemgen convert model.stl -o build.litematic --size 200 \
   --vmod quantise:factor=8 --vmod kmeans:clusters=24 --vmod hollow_fill:mode=hollow \
   --bmod merge_rare:min_count=200 --bmod "replace:from=*_concrete_powder,to=minecraft:sand"
 ```
@@ -144,15 +144,15 @@ Other outputs: `.schematic` (legacy MCEdit ids, stone for unsupported blocks), `
 
 ```sh
 # build an atlas for another Minecraft version or a resource pack (sheet PNG written next to it)
-voxelforge atlas build --jar ~/Library/Application\ Support/minecraft/versions/1.21.4/1.21.4.jar \
+schemgen atlas build --jar ~/Library/Application\ Support/minecraft/versions/1.21.4/1.21.4.jar \
   --resource-pack faithful.zip --tint plains --out atlases/mc1214.atlas.json
-voxelforge convert model.obj -o build.litematic --atlas atlases/mc1214.atlas.json
+schemgen convert model.obj -o build.litematic --atlas atlases/mc1214.atlas.json
 
-voxelforge convert model.obj -o build.litematic --colour-space lab     # match in CIELAB
-voxelforge export build.litematic -o build.glb                        # atlas-textured mesh for Blender
-voxelforge export build.litematic -o voxels.glb --gltf-mode voxels    # vertex-coloured
-voxelforge convert model.vox -o build.litematic --palette wool         # MagicaVoxel in, voxelising skipped
-voxelforge view build.litematic -o build.html                          # three.js viewer, open in a browser
+schemgen convert model.obj -o build.litematic --colour-space lab     # match in CIELAB
+schemgen export build.litematic -o build.glb                        # atlas-textured mesh for Blender
+schemgen export build.litematic -o voxels.glb --gltf-mode voxels    # vertex-coloured
+schemgen convert model.vox -o build.litematic --palette wool         # MagicaVoxel in, voxelising skipped
+schemgen view build.litematic -o build.html                          # three.js viewer, open in a browser
 ```
 
 The atlas builder reproduces v1's `vanilla.atlas` to floating-point precision on the 1.20.1
@@ -166,7 +166,7 @@ The script modifier mirrors the OtS Lua API one to one. A voxel script defines
 `apply(vx, ctx)`; a block script `apply(bl, ctx)`. Positions are int 3-tuples (floats raise,
 as in OtS); colours are `(r, g, b)` ints in 0–255.
 
-| Lua (OtS)                         | Python (voxelforge)                      |
+| Lua (OtS)                         | Python (schemgen)                      |
 |-----------------------------------|------------------------------------------|
 | `voxels:set(x, y, z, r, g, b)`    | `vx.set((x, y, z), (r, g, b))`           |
 | `voxels:get(x, y, z)`             | `vx.get((x, y, z))` → `(r, g, b)` / None |
@@ -182,14 +182,14 @@ as in OtS); colours are `(r, g, b)` ints in 0–255.
 scripts. Example, the OtS "invert colours" script:
 
 ```python
-# invert.py — voxelforge convert model.obj --vmod script:path=invert.py
+# invert.py — schemgen convert model.obj --vmod script:path=invert.py
 def apply(vx, ctx):
     for v in vx.get_all():
         r, g, b = v.col
         vx.set(v.pos, (255 - r, 255 - g, 255 - b))
 ```
 
-Generators start from an empty grid: `voxelforge generate --script heart.py -o heart.litematic
+Generators start from an empty grid: `schemgen generate --script heart.py -o heart.litematic
 --palette wool` (use `--kind block` for an `apply(bl, ctx)` script). Preprocess hooks work the
 same way on meshes: `--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
 
@@ -197,8 +197,8 @@ same way on meshes: `--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
 
 ```sh
 uv run pytest -q
-uv run ruff check . && uv run mypy voxelforge
-uv run voxelforge convert samples/skull.obj -o out/skull.litematic --render all --report
+uv run ruff check . && uv run mypy schemgen
+uv run schemgen convert samples/skull.obj -o out/skull.litematic --render all --report
 ```
 
 The reference TypeScript implementation lives in `reference/ObjToSchematic/` (BSD-3, read-only).

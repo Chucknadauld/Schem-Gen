@@ -65,7 +65,7 @@ class ExportConfig:
     json_variant: str = "indexed"
     nbt_tile: bool = True
     datapack: str | None = None
-    namespace: str = "voxelforge"
+    namespace: str = "schemgen"
     max_commands: int = 60000
     gltf_mode: str = "blocks"  # blocks (atlas-textured) | voxels (vertex colours)
     install: bool = False  # copy schematics into the Minecraft schematics folder

@@ -6,12 +6,12 @@ import nbtlib
 import numpy as np
 import pytest
 
-from voxelforge.blockgrid import BlockGrid
-from voxelforge.exporters import export_blocks, load_blocks
-from voxelforge.exporters.mcfunction import command_block_chunks, commands_for, greedy_boxes, pack_format_for
-from voxelforge.exporters.nbt_structure import tiles
-from voxelforge.exporters.schematic_legacy import legacy_block_ids
-from voxelforge.render import RenderSettings, render_slice, render_slices
+from schemgen.blockgrid import BlockGrid
+from schemgen.exporters import export_blocks, load_blocks
+from schemgen.exporters.mcfunction import command_block_chunks, commands_for, greedy_boxes, pack_format_for
+from schemgen.exporters.nbt_structure import tiles
+from schemgen.exporters.schematic_legacy import legacy_block_ids
+from schemgen.render import RenderSettings, render_slice, render_slices
 
 
 @pytest.fixture
@@ -100,10 +100,10 @@ def test_mcfunction_datapack_and_command_blocks(tmp_path, grid):
     export_blocks(
         grid, tmp_path / "old.mcfunction", datapack=tmp_path / "pack_old", mc_version="1.20.1", max_commands=3
     )
-    fdir = tmp_path / "pack_old" / "data" / "voxelforge" / "functions"
+    fdir = tmp_path / "pack_old" / "data" / "schemgen" / "functions"
     parts = sorted(fdir.glob("old_*.mcfunction"))
     assert len(parts) >= 2
-    assert (fdir / "old.mcfunction").read_text().splitlines()[0] == "function voxelforge:old_1"
+    assert (fdir / "old.mcfunction").read_text().splitlines()[0] == "function schemgen:old_1"
     assert pack_format_for("1.20.1") == 15 and pack_format_for("1.21") == 48
     z = export_blocks(grid, tmp_path / "cmds.zip")
     with zipfile.ZipFile(z) as zf:

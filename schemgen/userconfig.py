@@ -1,4 +1,4 @@
-"""User-level settings: `~/.voxelforge/config.yaml` (+ an optional `./voxelforge.yaml`).
+"""User-level settings: `~/.schemgen/config.yaml` (+ an optional `./schemgen.yaml`).
 
 Load order, later wins: built-in defaults → user file → project file in the working folder →
 `--config FILE` → command-line flags. Any normal config key is allowed, plus `palettes_dir`
@@ -15,14 +15,14 @@ import yaml
 
 from .config import Config
 
-USER_DIR_ENV = "VOXELFORGE_HOME"
-PROJECT_FILE = "voxelforge.yaml"
+USER_DIR_ENV = "SCHEMGEN_HOME"
+PROJECT_FILE = "schemgen.yaml"
 
-TEMPLATE = """# voxelforge user settings — every key is optional; flags on the command line still win.
+TEMPLATE = """# schemgen user settings — every key is optional; flags on the command line still win.
 # Anything you could pass as a flag can live here. Delete what you do not need.
 
 # Where `--palette NAME` also looks and where the studio saves palettes.
-palettes_dir: ~/.voxelforge/palettes
+palettes_dir: ~/.schemgen/palettes
 
 export:
   # Copy every schematic into Minecraft after a run (same as --install).
@@ -52,7 +52,7 @@ studio:
 
 def user_dir() -> Path:
     override = os.environ.get(USER_DIR_ENV)
-    return Path(override).expanduser() if override else Path.home() / ".voxelforge"
+    return Path(override).expanduser() if override else Path.home() / ".schemgen"
 
 
 def user_config_path() -> Path:

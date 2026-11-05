@@ -1,4 +1,4 @@
 def test_imports() -> None:
-    import voxelforge
+    import schemgen
 
-    assert voxelforge.__version__
+    assert schemgen.__version__

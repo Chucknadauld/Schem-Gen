@@ -9,18 +9,18 @@ import pytest
 import trimesh
 from PIL import Image
 
+from schemgen.assign import AssignSettings, BlockMatcher, assign_blocks
+from schemgen.atlas import load_atlas
+from schemgen.atlas.build_atlas import build_atlas, resolve_faces, texture_stats, write_atlas
+from schemgen.blockgrid import BlockGrid
+from schemgen.cli import main
+from schemgen.colour import lab_scaled, srgb_to_lab
+from schemgen.exporters import export_blocks
+from schemgen.exporters.gltf_export import build_mesh
+from schemgen.importers.vox import load_vox, parse_vox, write_vox
+from schemgen.palette import resolve_palette
+from schemgen.viewer import viewer_html
 from tests.conftest import grid_from
-from voxelforge.assign import AssignSettings, BlockMatcher, assign_blocks
-from voxelforge.atlas import load_atlas
-from voxelforge.atlas.build_atlas import build_atlas, resolve_faces, texture_stats, write_atlas
-from voxelforge.blockgrid import BlockGrid
-from voxelforge.cli import main
-from voxelforge.colour import lab_scaled, srgb_to_lab
-from voxelforge.exporters import export_blocks
-from voxelforge.exporters.gltf_export import build_mesh
-from voxelforge.importers.vox import load_vox, parse_vox, write_vox
-from voxelforge.palette import resolve_palette
-from voxelforge.viewer import viewer_html
 
 
 # -- atlas builder -------------------------------------------------------------------------------------

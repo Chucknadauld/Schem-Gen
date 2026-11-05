@@ -1,4 +1,4 @@
-"""`voxelforge studio MODEL` — live tweaking in the browser.
+"""`schemgen studio MODEL` — live tweaking in the browser.
 
 A tiny stdlib HTTP server keeps one `StudioSession`: the mesh is loaded once, voxel grids are
 cached per (preprocess, voxelise) settings, and every change re-runs the cheap stages (colour
@@ -395,7 +395,7 @@ class StudioSession:
 
 # -- HTTP ---------------------------------------------------------------------------------------------------
 def _page_html() -> str:
-    return resources.files("voxelforge.studio").joinpath("page.html").read_text(encoding="utf-8")
+    return resources.files("schemgen.studio").joinpath("page.html").read_text(encoding="utf-8")
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -488,7 +488,7 @@ def serve(model: str | Path, base: Config, port: int | None = None, open_browser
     port = port if port is not None else base.studio.port
     server = make_server(session, port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"voxelforge studio: {url}  (Ctrl-C to stop)")
+    print(f"schemgen studio: {url}  (Ctrl-C to stop)")
     if open_browser if open_browser is not None else base.studio.open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:

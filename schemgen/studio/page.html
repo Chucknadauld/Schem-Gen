@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>voxelforge studio</title>
+<html><head><meta charset="utf-8"><title>Schem Gen studio</title>
 <style>
 html,body{margin:0;height:100%;background:#1c1c1c;color:#ddd;font:13px/1.35 system-ui}
 #view{position:fixed;left:0;top:0;right:360px;bottom:0}
@@ -188,7 +188,7 @@ let refreshPresets = true;
 $('export').onclick = async () => { $('expMsg').textContent = 'exporting full run…';
   const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
   const r = await (await fetch('/api/export', {method:'POST', body: JSON.stringify({name: $('expName').value.trim() || undefined, formats, install: $('install').checked})})).json();
-  $('expMsg').textContent = r.error || (`done → ${r.folder}` + (r.installed.length ? ` (installed: ${r.installed.join(', ')})` : '') + `\nreproduce with: voxelforge convert --config ${r.project}`); };
+  $('expMsg').textContent = r.error || (`done → ${r.folder}` + (r.installed.length ? ` (installed: ${r.installed.join(', ')})` : '') + `\nreproduce with: schemgen convert --config ${r.project}`); };
 
 // --- polling ----------------------------------------------------------------------------------
 async function poll(){

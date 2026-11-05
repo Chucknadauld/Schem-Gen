@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import numpy as np
 
+from schemgen.assign import AssignSettings, BlockMatcher, assign_blocks, face_visibility
+from schemgen.atlas.atlas import ALL_FACES
+from schemgen.constants import FALLABLE_BLOCKS, GRASS_LIKE_BLOCKS
+from schemgen.palette import resolve_palette
 from tests.conftest import grid_from
-from voxelforge.assign import AssignSettings, BlockMatcher, assign_blocks, face_visibility
-from voxelforge.atlas.atlas import ALL_FACES
-from voxelforge.constants import FALLABLE_BLOCKS, GRASS_LIKE_BLOCKS
-from voxelforge.palette import resolve_palette
 
 
 def _names(bg):
@@ -114,7 +114,7 @@ def test_palette_order_is_first_use_and_voxel_colours_kept(atlas):
 
 
 def test_empty_grid(atlas):
-    from voxelforge.voxelgrid import VoxelGrid
+    from schemgen.voxelgrid import VoxelGrid
 
     bg = assign_blocks(VoxelGrid.empty(), atlas, resolve_palette("all", atlas))
     assert bg.count == 0 and bg.palette == ["minecraft:air"]

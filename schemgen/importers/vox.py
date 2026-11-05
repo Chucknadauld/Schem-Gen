@@ -163,7 +163,7 @@ def load_vox(path: str | Path) -> VoxelGrid:
         import logging
 
         for w in dict.fromkeys(warnings):
-            logging.getLogger("voxelforge").warning(w)
+            logging.getLogger("schemgen").warning(w)
     return grid
 
 

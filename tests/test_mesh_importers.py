@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 import trimesh
 
+from schemgen.importers import load_mesh
+from schemgen.mesh import SolidMaterial, TexturedMaterial, repair_materials
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, solid_mesh, write_obj, write_png
-from voxelforge.importers import load_mesh
-from voxelforge.mesh import SolidMaterial, TexturedMaterial, repair_materials
 
 
 def _quad_obj(tmp_path, mtl_text=None, usemtl="skin", uvs=((0, 0), (1, 0), (1, 1), (0, 1))):

@@ -32,7 +32,7 @@ from .report import Report, build_report, format_table, write_json, write_text
 from .voxelgrid import VoxelGrid
 from .voxelise import VoxeliseSettings, voxelise
 
-log = logging.getLogger("voxelforge")
+log = logging.getLogger("schemgen")
 
 
 @dataclass
@@ -211,7 +211,7 @@ def run_paths(config: Config) -> tuple[Path, str, list[Path]]:
     no `-o`             → `out/<model name>/<model name>.litematic`
     `-o out/NAME`       → `out/NAME/NAME.litematic` (a path without an extension is a folder)
     `-o out/NAME.schem` → `out/NAME/NAME.schem`; several `-o` share the first one's folder."""
-    name = config.export.name or (Path(config.input).stem if config.input else "voxelforge")
+    name = config.export.name or (Path(config.input).stem if config.input else "schemgen")
     outs = [Path(o) for o in config.export.outputs]
     if not outs:
         folder = Path("out") / name

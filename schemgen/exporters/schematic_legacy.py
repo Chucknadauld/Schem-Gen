@@ -23,7 +23,7 @@ from .litematic import _read_nbt, nbt_to_bytes, yzx_flat, yzx_unflat
 
 @cache
 def legacy_block_ids() -> dict[str, tuple[int, int]]:
-    path = Path(str(resources.files("voxelforge.exporters").joinpath("data/legacy_block_ids.json")))
+    path = Path(str(resources.files("schemgen.exporters").joinpath("data/legacy_block_ids.json")))
     data = json.loads(path.read_text())
     return {name: (int(v["id"]), int(v["meta"])) for name, v in data.items()}
 
