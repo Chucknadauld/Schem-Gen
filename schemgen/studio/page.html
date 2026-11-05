@@ -21,6 +21,8 @@ button.sec{background:#444}
 .sw.on{opacity:1;border-color:#8cf}
 .sw.focus{outline:2px solid #fc6}
 .sw .b{position:absolute;right:0;bottom:0;background:rgba(0,0,0,.7);font-size:9px;padding:0 2px;color:#fc6}
+#scanOut .s{display:flex;gap:8px;cursor:pointer;padding:1px 4px;font-family:ui-monospace,Menlo,monospace;font-size:11px}#scanOut .s:hover{background:#333}#scanOut .s.best{color:#8f8}
+#report .r{display:flex;align-items:center;gap:6px}#report .r span{flex:1;overflow:hidden}#report .x{cursor:pointer;color:#f88;background:none;border:0;padding:0 4px;font:inherit}#report .x:hover{color:#fff;background:#a33}
 #report{font-family:ui-monospace,Menlo,monospace;font-size:11px;white-space:pre;max-height:220px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333}
 #yaml{font-family:ui-monospace,Menlo,monospace;font-size:10px;white-space:pre;max-height:200px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333;color:#9c9}
 details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
@@ -54,6 +56,9 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <div class="row"><label>rotate y</label><input type="range" id="ry" min="-180" max="180" step="1" data-k="rotate" data-i="1"><span class="val" id="ry_v">0</span></div>
 <div class="row"><label>rotate z</label><input type="range" id="rz" min="-180" max="180" step="1" data-k="rotate" data-i="2"><span class="val" id="rz_v">0</span></div>
 <div class="row"><label>size</label><input type="number" id="size" min="3" max="2000" step="1" data-k="size"><label style="flex:0 0 auto">axis</label><select id="axis" data-k="axis" title="longest = fit the model's longest side to size"><option>longest</option><option>x</option><option>y</option><option>z</option></select></div>
+<div class="row"><label title="size width, height and depth separately (blocks along x, y, z) instead of one uniform size. Turning it on starts from the current dimensions so you can nudge just one."><input type="checkbox" id="unlink" data-k="unlink"> unlink axes</label><input type="number" id="sx" min="3" max="2000" step="1" style="width:56px" title="x (width)"><input type="number" id="sy" min="3" max="2000" step="1" style="width:56px" title="y (height)"><input type="number" id="sz" min="3" max="2000" step="1" style="width:56px" title="z (depth)"></div>
+<div class="row"><button class="sec" id="scanBtn" title="voxelises the odd sizes near the size above and ranks them by how well the blocks cover the surface (extra weight on the head)">find best size near this</button><span class="hint" id="scanMsg"></span></div>
+<div id="scanOut"></div>
 <div class="row"><label>algorithm</label><select id="algorithm" data-k="algorithm"><option>ray</option><option>bvh_ray</option><option>ncrb</option><option>bvh_ray_thickness</option><option>solid</option></select></div>
 <div class="row"><label>mirror</label><select id="mirror" data-k="mirror"><option value="">none</option><option>x</option><option>y</option><option>z</option></select></div>
 <div class="row"><label><input type="checkbox" id="swap_yz" data-k="swap_yz"> swap Y/Z</label><label><input type="checkbox" id="hollow" data-k="hollow"> hollow</label><label><input type="checkbox" id="fill_interior" data-k="fill_interior"> fill inside</label></div>
@@ -74,6 +79,8 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <div class="row"><label>fallable</label><select id="fallable" data-k="fallable"><option>replace_falling</option><option>replace_fallable</option><option>do_nothing</option></select>
 <select id="colour_space" data-k="colour_space"><option>rgb</option><option>lab</option></select></div>
 <div class="row"><label><input type="checkbox" id="contextual" data-k="contextual"> contextual</label><label><input type="checkbox" id="lighting" data-k="lighting"> lighting</label><input type="number" id="light_threshold" min="0" max="14" data-k="light_threshold" style="width:48px"></div>
+
+<div class="row"><label title="block types the build would use fewer times than this are swapped for the nearest remaining block. 0 = off">min per block</label><input type="number" id="min_blocks" min="0" max="100000" step="1" data-k="min_blocks" style="width:64px"><span class="hint">0 = off</span></div>
 
 <h3>Palette</h3>
 <div class="row"><label>preset</label><select id="preset"></select><button class="sec" id="loadPreset">load</button></div>
@@ -190,6 +197,44 @@ function renderGrid(){
   $('bias').disabled = !focus; $('biasName').textContent = focus ? focus.replace('minecraft:', '') : 'bias';
   $('bias').value = focus ? (bias[focus] || 0) : 0; $('bias_v').textContent = (+$('bias').value).toFixed(3);
   refreshResets();
+}
+const sizeXYZ = () => [+$('sx').value, +$('sy').value, +$('sz').value];
+function showUnlink(s){ const on = !!s.unlink; for (const id of ['sx', 'sy', 'sz']) $(id).disabled = !on;
+  $('size').disabled = on; $('axis').disabled = on; $('scanBtn').disabled = on || !!(state && state.scan && state.scan.running);
+  if (s.size_xyz) { $('sx').value = s.size_xyz[0] || ''; $('sy').value = s.size_xyz[1] || ''; $('sz').value = s.size_xyz[2] || ''; } }
+for (const id of ['sx', 'sy', 'sz']) $(id).addEventListener('input', () => { if (!suppress) send({size_xyz: sizeXYZ()}); });
+$('unlink').addEventListener('input', () => {
+  if (suppress) return; const on = $('unlink').checked;
+  if (on && state && state.dims) { const d = state.dims.map(Math.round); $('sx').value = d[0]; $('sy').value = d[1]; $('sz').value = d[2]; }
+  for (const id of ['sx', 'sy', 'sz']) $(id).disabled = !on; $('size').disabled = on; $('axis').disabled = on; $('scanBtn').disabled = on;
+  send({unlink: on, size_xyz: sizeXYZ()});
+});
+$('scanBtn').onclick = async () => {
+  const r = await (await fetch('/api/scan', {method: 'POST', body: JSON.stringify({target: +$('size').value, span: 8})})).json();
+  if (r.error) $('scanMsg').textContent = r.error;
+};
+let scanKey = '';
+function renderScan(sc){
+  const key = JSON.stringify(sc); if (key === scanKey) return; scanKey = key;
+  $('scanBtn').disabled = sc.running || $('unlink').checked;
+  $('scanMsg').textContent = sc.error || (sc.running ? `scanning ${sc.done}/${sc.total}…` : (sc.results.length ? 'click a size to use it' : ''));
+  const box = $('scanOut'); box.textContent = '';
+  sc.results.forEach((r, i) => {
+    const d = document.createElement('div'); d.className = 's' + (i === 0 ? ' best' : '');
+    d.textContent = `${String(r.size).padStart(4)}  quality ${r.quality.toFixed(1)}  head holes ${(100*r.head_holes).toFixed(1)}%  all ${(100*r.holes).toFixed(1)}%` + (i === 0 ? '  ← best' : '');
+    d.onclick = () => { $('size').value = r.size; send({size: r.size}); refreshResets(); };
+    box.appendChild(d);
+  });
+}
+function renderReport(rows){
+  const box = $('report'); box.textContent = '';
+  for (const r of rows) {
+    const line = document.createElement('div'); line.className = 'r';
+    const txt = document.createElement('span'); txt.textContent = r.name.slice(0, 22).padEnd(23) + r.text + '  = ' + r.count.toLocaleString();
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'remove ' + r.name + " from the palette (don't have it)";
+    x.onclick = () => { selected.delete(r.id); if (focus === r.id) focus = null; renderGrid(); pushPalette(); };
+    line.append(txt, x); box.appendChild(line);
+  }
 }
 function pushPalette(){ send({palette: {name: palName, blocks: [...selected], bias}}); }
 $('search').oninput = renderGrid;
@@ -316,14 +361,15 @@ async function poll(){
       const base = s.project || s.model.replace(/\.[^.]+$/, ''); $('expName').value = base; $('projName').value = base;
     } $('installDir').textContent = '→ ' + s.install_dir; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
     $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
+    if (s.scan) renderScan(s.scan);
     if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
     if (!atlasList.length) { atlasList = s.atlas; buildGrid(); if (!$('expName').value) $('expName').value = s.model.replace(/\.[^.]+$/, ''); }
     if (refreshPresets) { $('preset').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); refreshPresets = false;
       if (s.settings.palette.name) $('preset').value = s.settings.palette.name; }
     if (s.version !== version) {
-      version = s.version; setControls(s.settings);
+      version = s.version; setControls(s.settings); suppress = true; showUnlink(s.settings); suppress = false;
       selected = new Set(s.settings.palette.blocks); bias = s.settings.palette.bias || {}; palName = s.settings.palette.name || palName; renderGrid();
-      $('report').textContent = s.report.map(r => r.name.slice(0, 22).padEnd(23) + r.text + '  = ' + r.count.toLocaleString()).join('\n');
+      renderReport(s.report);
       $('yaml').textContent = s.yaml;
       refreshResets();
       showBlocks(await (await fetch('/api/blocks')).json());

@@ -40,6 +40,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "mirror": "",
     "size": 80,
     "axis": "y",
+    "unlink": False,  # True = size each axis separately (size_xyz) instead of one uniform size
+    "size_xyz": [0, 0, 0],
     "algorithm": "ray",
     "fill_interior": False,
     "hollow": False,
@@ -58,10 +60,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "fallable": "replace_falling",
     "lighting": False,
     "light_threshold": 1,
+    "min_blocks": 0,
     "colour_space": "rgb",
     "palette": {"name": "all", "blocks": [], "bias": {}},
 }
-VOXELISE_KEYS = ("rotate", "swap_yz", "mirror", "size", "axis", "algorithm", "fill_interior", "multisample")
+NO_SCAN: dict[str, Any] = {"running": False, "done": 0, "total": 0, "target": 0, "results": [], "error": None}
+VOXELISE_KEYS = (
+    "rotate", "swap_yz", "mirror", "size", "axis", "unlink", "size_xyz", "algorithm", "fill_interior",
+    "multisample",
+)  # fmt: skip
 
 
 def settings_from_config(cfg: Config) -> dict[str, Any]:
@@ -78,6 +85,8 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         fallable=a.fallable, lighting=a.lighting, light_threshold=a.light_threshold,
         colour_space=a.colour_space,
     )  # fmt: skip
+    if v.size_xyz:
+        s.update(unlink=True, size_xyz=[int(x) for x in v.size_xyz])
     for op in cfg.preprocess:
         if isinstance(op, dict) and "rotate" in op:
             s["rotate"] = [float(x) for x in op["rotate"]]
@@ -85,6 +94,13 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["swap_yz"] = True
         elif isinstance(op, dict) and "mirror" in op:
             s["mirror"] = str(op["mirror"])
+    for mod in cfg.block_modifiers:
+        try:
+            bname, bparams = normalise_modifier(mod)
+        except (TypeError, ValueError):
+            continue
+        if bname == "merge_rare":
+            s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
     s.update(quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_levels=False)
     for mod in cfg.voxel_modifiers:
         try:
@@ -117,6 +133,10 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
     return s
 
 
+def _is_merge_rare(mod: Any) -> bool:
+    return mod == "merge_rare" or (isinstance(mod, dict) and "merge_rare" in mod)
+
+
 def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     """Translate the live controls into a normal Config (so a run is reproducible)."""
     cfg = copy.deepcopy(base)
@@ -132,6 +152,7 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         cfg.voxelise,
         constraint_axis=str(s["axis"]),
         size=int(s["size"]),
+        size_xyz=[int(x) for x in s["size_xyz"]] if s.get("unlink") and min(s["size_xyz"]) >= 3 else None,
         algorithm=str(s["algorithm"]),
         fill_interior=bool(s["fill_interior"]),
         multisample=bool(s["multisample"]),
@@ -155,6 +176,10 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     if s.get("hollow"):
         mods.append({"hollow_fill": {"mode": "hollow"}})
     cfg.voxel_modifiers = mods
+    # "lowest block count": types the build would use fewer times than this are merged away
+    cfg.block_modifiers = [m for m in cfg.block_modifiers if not _is_merge_rare(m)]
+    if int(s.get("min_blocks", 0)) > 0:
+        cfg.block_modifiers.append({"merge_rare": {"min_count": int(s["min_blocks"])}})
     pal = s.get("palette") or {}
     if pal.get("blocks"):
         palette_spec: Any = {
@@ -184,7 +209,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
 # Only the parts that define the look are saved; export folder, install dir etc. keep following
 # the user's config. The model path is absolute so a project opens from any folder.
 PROJECT_SECTIONS = (
-    "input", "seed", "image_axis", "materials", "preprocess", "voxelise", "voxel_modifiers", "assign",
+    "input", "seed", "image_axis", "materials", "preprocess", "voxelise", "voxel_modifiers",
+    "block_modifiers", "assign",
 )  # fmt: skip
 
 
@@ -271,6 +297,7 @@ class StudioSession:
         self.payload: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
         self.exports: list[str] = []
+        self.scan: dict[str, Any] = dict(NO_SCAN)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
         self.defaults: dict[str, Any] | None = None
@@ -297,6 +324,8 @@ class StudioSession:
             mesh = load_mesh(model, base.materials or None, base.image_axis)
         self.mesh, self.vox_grid = mesh, vox
         self._voxel_cache: dict[str, VoxelGrid] = {}
+        if hasattr(self, "scan"):
+            self.scan = dict(NO_SCAN)
         self.settings = settings_from_config(base)
         self.latest: dict[str, Any] = self.settings
         if not self.settings["palette"]["bias"]:
@@ -332,6 +361,43 @@ class StudioSession:
             self._open_request = (model, cfg, path.stem if path.parent == projects_dir() else None)
             self.pending = None
         self.event.set()
+
+    # -- size scan -----------------------------------------------------------------------
+    def start_scan(self, target: int, span: int = 8) -> None:
+        """Score the odd sizes near `target` in a background thread (see `schemgen.sizescan`)."""
+        from ..pipeline import stage_preprocess, voxelise_settings
+        from ..sizescan import candidate_sizes, scan_sizes
+
+        if self.mesh is None:
+            raise ValueError("size scan needs a mesh model (not a .vox file)")
+        if self.latest.get("unlink"):
+            raise ValueError('size scan needs linked axes (untick "unlink axes")')
+        if self.scan["running"]:
+            raise ValueError("a size scan is already running")
+        sizes = candidate_sizes(int(target), max(1, min(int(span), 30)))
+        if not sizes:
+            raise ValueError("no sizes to scan")
+        cfg = settings_to_config(self.latest, self.base)
+        mesh = self.mesh
+        self.scan = {**NO_SCAN, "running": True, "total": len(sizes), "target": int(target)}
+
+        def progress(done: int, total: int, row: dict[str, Any]) -> None:
+            self.scan = {**self.scan, "done": done, "total": total}
+
+        def run() -> None:
+            try:
+                results = scan_sizes(
+                    stage_preprocess(mesh, cfg),
+                    voxelise_settings(cfg),
+                    sizes,
+                    target=int(target),
+                    progress=progress,
+                )
+                self.scan = {**self.scan, "running": False, "results": results}
+            except Exception as exc:  # noqa: BLE001 — shown on the page
+                self.scan = {**self.scan, "running": False, "error": f"{type(exc).__name__}: {exc}"}
+
+        threading.Thread(target=run, daemon=True).start()
 
     # -- settings ---------------------------------------------------------------------
     def update(self, patch: dict[str, Any]) -> None:
@@ -443,6 +509,7 @@ class StudioSession:
         if self.report is not None:
             rows = [
                 {
+                    "id": r.name,
                     "name": r.name.removeprefix("minecraft:"),
                     "count": r.count,
                     "text": format_count(r.count, r.name),
@@ -470,6 +537,7 @@ class StudioSession:
             "atlas": self.atlas_catalogue(),
             "yaml": self.config().dump_yaml(),
             "exports": self.exports,
+            "scan": self.scan,
             "install_dir": str(self.install_dir()),
         }
 
@@ -602,6 +670,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/settings":
                 s.update(body)
+                self._json({"ok": True})
+            elif url.path == "/api/scan":
+                s.start_scan(int(body.get("target") or s.latest["size"]), int(body.get("span") or 8))
                 self._json({"ok": True})
             elif url.path == "/api/project/save":
                 p = s.save_project(str(body.get("name") or ""))
