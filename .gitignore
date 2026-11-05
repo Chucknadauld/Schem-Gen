@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+out/
+*.vf_voxels.npz
+*.vf_blocks.npz
+reference/ObjToSchematic/node_modules/
+reference/ObjToSchematic/dist/
+.DS_Store
