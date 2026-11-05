@@ -1,7 +1,8 @@
 """`quantise {factor}` — v1 "Colour accuracy" (`RGBAUtil.bin`).
 
 Semantics (v1): `factor` is the number of bins per channel, so a LARGER factor keeps MORE
-colours. v1's UI slider is 1.0–8.0 (default 5.0); its headless config used 32. Each channel
+colours. v1's UI slider was 1.0–8.0 (default 5.0) and its headless config used 32; voxelforge
+defaults to 32 because 5 bins posterise textured models badly (skin → magenta). Each channel
 becomes `floor(floor(c * factor) * (255 / factor)) / 255`; alpha uses `ceil` instead of the
 inner `floor` so that any non-zero alpha stays non-zero.
 """

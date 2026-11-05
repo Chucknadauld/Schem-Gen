@@ -1,7 +1,7 @@
 """One config describes a whole run (SPEC §11). Loadable from YAML/JSON, overridable by CLI flags.
 
 Defaults are the v1 UI defaults: axis y, size 80, `ray` voxeliser, multisample on, overlap
-average, voxel modifiers `quantise 5` + `dither ordered 32`, palette `all`, smoothness 0.2,
+average, voxel modifiers `quantise 32` + `dither ordered 32`, palette `all`, smoothness 0.2,
 contextual averaging on, fallable replace_falling, lighting off, export litematic.
 """
 
@@ -20,7 +20,7 @@ from .constants import DEFAULT_MC_VERSION
 T = TypeVar("T")
 
 DEFAULT_VOXEL_MODIFIERS: list[Any] = [
-    {"quantise": {"factor": 5.0}},
+    {"quantise": {"factor": 32.0}},  # v1 UI default was 5: too coarse for textured models
     {"dither": {"mode": "ordered", "magnitude": 32}},
 ]
 

@@ -22,7 +22,7 @@ uv run voxelforge --help
 voxelforge convert model.stl -o build.litematic \
   --axis y --size 250 --algorithm bvh_ray --multisample --overlap average \
   --pre swap_yz --pre rotate=0,90,0 --pre center \
-  --vmod quantise:factor=5 --vmod dither:mode=ordered,magnitude=32 \
+  --vmod quantise:factor=32 --vmod dither:mode=ordered,magnitude=32 \
   --palette obsidian-only --smoothness 0.2 --fallable replace_falling \
   --render all --report
 
@@ -48,7 +48,7 @@ Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png
 `--mc-version 1.21` sets the DataVersion.
 
 Defaults are ObjToSchematic's UI defaults: axis `y`, size `80`, `ray` voxeliser, multisampling
-on, overlap `average`, voxel modifiers `quantise 5` + `dither ordered 32`, palette `all`,
+on, overlap `average`, voxel modifiers `quantise 32` + `dither ordered 32`, palette `all`,
 smoothness `0.2`, contextual averaging on, fallable `replace_falling`, lighting off.
 
 ## Project file
@@ -96,7 +96,7 @@ from voxelforge import *
 
 mesh = load_mesh("model.obj")
 grid = voxelise(mesh, VoxeliseSettings(size=120, algorithm="bvh_ray"))
-grid = apply_voxel_modifiers(grid, [{"quantise": {"factor": 5}}, {"dither": {"mode": "ordered", "magnitude": 32}}])
+grid = apply_voxel_modifiers(grid, [{"quantise": {"factor": 32}}, {"dither": {"mode": "ordered", "magnitude": 32}}])
 atlas = load_atlas("vanilla")
 palette = resolve_palette("wool", atlas)
 blocks = assign_blocks(grid, atlas, palette, AssignSettings(smoothness=0.5))

@@ -48,7 +48,7 @@ def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--no-multisample", dest="multisample", action="store_false")
     g.add_argument("--overlap", choices=["average", "first"], help="overlap rule (default average)")
     g.add_argument("--fill-interior", action="store_true", default=None, help="flood-fill enclosed interiors")
-    g.add_argument("--vmod", action="append", metavar="MOD", help="voxel modifier, e.g. quantise:factor=5")
+    g.add_argument("--vmod", action="append", metavar="MOD", help="voxel modifier, e.g. quantise:factor=32")
     g.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise+dither")
 
 
