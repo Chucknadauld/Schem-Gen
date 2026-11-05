@@ -62,6 +62,10 @@ class ExportConfig:
     description: str = ""
     schem_version: int = 2
     json_variant: str = "indexed"
+    nbt_tile: bool = True
+    datapack: str | None = None
+    namespace: str = "voxelforge"
+    max_commands: int = 60000
 
 
 @dataclass
@@ -72,6 +76,8 @@ class RenderConfig:
     scale: int | None = None
     ao: bool = True
     out_dir: str | None = None
+    slices: bool = False
+    ghost: bool = False
 
 
 @dataclass

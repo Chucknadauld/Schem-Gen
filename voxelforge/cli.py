@@ -4,10 +4,11 @@ voxelforge convert model.obj -o build.litematic --size 120 --palette wool --rend
 voxelforge convert --config project.yaml
 voxelforge voxelise model.stl -o model.vf_voxels.npz
 voxelforge assign model.vf_voxels.npz -o model.vf_blocks.npz --palette concrete
-voxelforge export model.vf_blocks.npz -o model.schem
-voxelforge render build.litematic --view iso --view top
+voxelforge export model.vf_blocks.npz -o model.schem -o model.mcfunction --datapack out/pack
+voxelforge render build.litematic --view iso --view top --slices --ghost
 voxelforge report build.litematic
 voxelforge palette list | show NAME | preview NAME -o sheet.png
+voxelforge generate --script heart.py -o heart.litematic --palette wool
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from .config import Config
 from .modifiers import parse_modifier_string
 from .preprocess import parse_op_string
 from .render import VIEWS
+
+ALGORITHMS = ["ray", "bvh_ray", "ncrb", "bvh_ray_thickness", "solid"]
 
 
 # -- shared argument groups ---------------------------------------------------------------------------
@@ -40,7 +43,7 @@ def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--size", type=int, help="voxels along the constraint axis (default 80)")
     g.add_argument("--size-xyz", type=int, nargs=3, metavar=("W", "H", "D"), help="non-uniform fit")
     g.add_argument("--voxel-size", type=float, help="world units per block (alternative to --size)")
-    g.add_argument("--algorithm", choices=["ray", "bvh_ray"], help="voxeliser (default ray)")
+    g.add_argument("--algorithm", choices=ALGORITHMS, help="voxeliser (default ray)")
     g.add_argument("--multisample", dest="multisample", action="store_true", default=None)
     g.add_argument("--no-multisample", dest="multisample", action="store_false")
     g.add_argument("--overlap", choices=["average", "first"], help="overlap rule (default average)")
@@ -59,10 +62,12 @@ def _add_assign_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--smoothness", type=float, help="0.0-2.0, trades colour accuracy for flat textures")
     g.add_argument("--fallable", choices=["replace_falling", "replace_fallable", "do_nothing"])
     g.add_argument("--no-contextual", action="store_true", default=None, help="disable smart averaging")
-    g.add_argument("--lighting", action="store_true", default=None)
-    g.add_argument("--light-threshold", type=int)
+    g.add_argument("--lighting", action="store_true", default=None, help="swap dark blocks for emissive ones")
+    g.add_argument("--light-threshold", type=int, help="0-14; blocks lit below this get swapped (default 1)")
     g.add_argument("--colour-space", choices=["rgb", "lab"])
-    g.add_argument("--bmod", action="append", metavar="MOD", help="block modifier")
+    g.add_argument(
+        "--bmod", action="append", metavar="MOD", help="block modifier, e.g. merge_rare:min_count=200"
+    )
 
 
 def _add_export_args(p: argparse.ArgumentParser) -> None:
@@ -80,6 +85,12 @@ def _add_export_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--description")
     g.add_argument("--schem-version", type=int, choices=[2, 3])
     g.add_argument("--json-variant", choices=["indexed", "uncompressed"])
+    g.add_argument(
+        "--no-nbt-tile", action="store_true", default=None, help="write one oversized structure .nbt"
+    )
+    g.add_argument("--datapack", metavar="DIR", help="with a .mcfunction output: also build a datapack here")
+    g.add_argument("--namespace", help="datapack namespace (default voxelforge)")
+    g.add_argument("--max-commands", type=int, help="commands per .mcfunction part (default 60000)")
 
 
 def _add_render_args(p: argparse.ArgumentParser) -> None:
@@ -90,6 +101,10 @@ def _add_render_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--max-px", type=int)
     g.add_argument("--scale", type=int, help="pixels per voxel")
     g.add_argument("--no-ao", action="store_true", default=None)
+    g.add_argument("--slices", action="store_true", default=None, help="one PNG per Y layer with a grid")
+    g.add_argument(
+        "--ghost", action="store_true", default=None, help="draw the layer below at 30%% in slices"
+    )
     g.add_argument(
         "--report", action="store_true", default=None, help="print the block report and write JSON"
     )
@@ -98,6 +113,9 @@ def _add_render_args(p: argparse.ArgumentParser) -> None:
 def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", metavar="FILE", help="YAML/JSON project file")
     p.add_argument("--seed", type=int)
+    p.add_argument(
+        "--cache", action="store_true", default=None, help="cache voxel/block stages next to the output"
+    )
     p.add_argument("--dump-config", action="store_true", help="print the effective config and exit")
     p.add_argument("-v", "--verbose", action="count", default=0)
     p.add_argument("-q", "--quiet", action="store_true")
@@ -113,6 +131,7 @@ def config_from_args(args: argparse.Namespace) -> Config:
     if getattr(args, "input", None):
         cfg.input = args.input
     _set(cfg, "seed", getattr(args, "seed", None))
+    _set(cfg, "cache", getattr(args, "cache", None))
     # import / preprocess
     _set(cfg, "image_axis", getattr(args, "image_axis", None))
     if getattr(args, "pre", None):
@@ -165,6 +184,11 @@ def config_from_args(args: argparse.Namespace) -> Config:
     _set(e, "description", getattr(args, "description", None))
     _set(e, "schem_version", getattr(args, "schem_version", None))
     _set(e, "json_variant", getattr(args, "json_variant", None))
+    if getattr(args, "no_nbt_tile", None):
+        e.nbt_tile = False
+    _set(e, "datapack", getattr(args, "datapack", None))
+    _set(e, "namespace", getattr(args, "namespace", None))
+    _set(e, "max_commands", getattr(args, "max_commands", None))
     # render / report
     r = cfg.render
     if getattr(args, "render", None):
@@ -178,6 +202,8 @@ def config_from_args(args: argparse.Namespace) -> Config:
     _set(r, "scale", getattr(args, "scale", None))
     if getattr(args, "no_ao", None):
         r.ao = False
+    _set(r, "slices", getattr(args, "slices", None))
+    _set(r, "ghost", getattr(args, "ghost", None))
     if getattr(args, "report", None):
         cfg.report = True
     return cfg
@@ -188,6 +214,12 @@ def _setup_logging(args: argparse.Namespace) -> None:
     if getattr(args, "verbose", 0) >= 1:
         level = logging.DEBUG
     logging.basicConfig(level=level, format="%(message)s", stream=sys.stderr)
+
+
+def _default_output(cfg: Config) -> None:
+    if not cfg.export.outputs:
+        stem = Path(cfg.input).stem if cfg.input else "voxelforge"
+        cfg.export.outputs = [str(Path("out") / (stem + ".litematic"))]
 
 
 # -- commands ---------------------------------------------------------------------------------------------
@@ -204,8 +236,7 @@ def cmd_convert(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    if not cfg.export.outputs:
-        cfg.export.outputs = [str(Path("out") / (Path(cfg.input).stem + ".litematic"))]
+    _default_output(cfg)
     result = run(cfg, progress=not args.quiet)
     print(summarize(result))
     return 0
@@ -220,11 +251,8 @@ def cmd_voxelise(args: argparse.Namespace) -> int:
         return 0
     mesh = stage_preprocess(stage_import(cfg), cfg)
     grid = stage_voxel_modifiers(stage_voxelise(mesh, cfg), cfg)
-    out = (
-        Path(args.output[0])
-        if args.output
-        else Path("out") / (Path(cfg.input or "model").stem + ".vf_voxels.npz")
-    )
+    default = Path("out") / (Path(cfg.input or "model").stem + ".vf_voxels.npz")
+    out = Path(args.output[0]) if args.output else default
     out.parent.mkdir(parents=True, exist_ok=True)
     grid.save_npz(out)
     print(f"{out}: {grid.count:,} voxels, dims {tuple(int(d) for d in grid.dims)}")
@@ -241,11 +269,8 @@ def cmd_assign(args: argparse.Namespace) -> int:
     bg = stage_block_modifiers(stage_assign(grid, cfg, atlas, palette), cfg, atlas, palette)
     for w in palette.warnings + bg.warnings:
         logging.getLogger("voxelforge").warning(w)
-    out = (
-        Path(args.output[0])
-        if args.output
-        else Path(args.voxels).with_suffix("").with_suffix(".vf_blocks.npz")
-    )
+    default = Path(args.voxels).with_suffix("").with_suffix(".vf_blocks.npz")
+    out = Path(args.output[0]) if args.output else default
     out.parent.mkdir(parents=True, exist_ok=True)
     bg.save_npz(out)
     print(f"{out}: {bg.count:,} blocks, {len(bg.palette) - 1} block types")
@@ -263,7 +288,10 @@ def cmd_export(args: argparse.Namespace) -> int:
         return 2
     for out in args.output:
         p = export_blocks(bg, out, **export_options(cfg))
-        print(f"wrote {p} ({p.stat().st_size:,} bytes)")
+        if p.exists():
+            print(f"wrote {p} ({p.stat().st_size:,} bytes)")
+    for w in bg.warnings:
+        print(f"note: {w}", file=sys.stderr)
     return 0
 
 
@@ -271,19 +299,21 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .atlas import load_atlas
     from .exporters import load_blocks
     from .pipeline import render_settings
+    from .render import render_slices, render_views
 
     cfg = config_from_args(args)
     bg = load_blocks(args.blocks)
     atlas = load_atlas(cfg.assign.atlas)
-    views = cfg.render.views or ["iso"]
+    views = cfg.render.views or ([] if cfg.render.slices else ["iso"])
     if "all" in views:
         views = list(VIEWS)
     src = Path(args.blocks)
     out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else src.parent
-    from .render import render_views
-
     for p in render_views(bg, atlas, out_dir, src.stem, views, render_settings(cfg)):
         print(p)
+    if cfg.render.slices:
+        slices = render_slices(bg, atlas, out_dir, src.stem, render_settings(cfg), cfg.render.ghost)
+        print(f"{len(slices)} slices in {slices[0].parent}" if slices else "no layers to slice")
     return 0
 
 
@@ -334,6 +364,54 @@ def cmd_palette(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate(args: argparse.Namespace) -> int:
+    """Run a voxel (or block) script on an empty grid, then assign/export/render like convert."""
+    from .pipeline import (
+        _default_stem,
+        load_atlas_and_palette,
+        stage_assign,
+        stage_block_modifiers,
+        stage_export,
+        stage_render,
+        stage_report,
+        stage_voxel_modifiers,
+    )
+    from .report import format_table
+    from .scripting import ScriptContext, generate_voxels, run_block_script
+
+    cfg = config_from_args(args)
+    if args.dump_config:
+        print(cfg.dump_yaml(), end="")
+        return 0
+    script = Path(args.script)
+    if not cfg.export.outputs:
+        cfg.export.outputs = [str(Path("out") / (script.stem + ".litematic"))]
+    atlas, palette = load_atlas_and_palette(cfg)
+    sctx = ScriptContext(seed=cfg.seed, atlas=atlas, palette=palette, base_dir=Path(cfg.base_dir or "."))
+    if args.kind == "block":
+        import numpy as np
+
+        from .blockgrid import AIR, BlockGrid
+
+        empty = BlockGrid(np.zeros((0, 0, 0), np.int32), [AIR], np.zeros(3, np.int32))
+        bg = run_block_script(empty, script, sctx)
+    else:
+        grid = stage_voxel_modifiers(generate_voxels(script, sctx), cfg)
+        bg = stage_assign(grid, cfg, atlas, palette)
+    bg = stage_block_modifiers(bg, cfg, atlas, palette)
+    outputs = stage_export(bg, cfg)
+    renders = stage_render(bg, cfg, atlas)
+    report, _ = stage_report(bg, cfg)
+    print(format_table(report, 15))
+    print("Outputs: " + ", ".join(str(p) for p in outputs))
+    if renders:
+        print("Renders: " + ", ".join(str(p) for p in renders))
+    for w in bg.warnings:
+        print(f"note: {w}", file=sys.stderr)
+    _ = _default_stem
+    return 0
+
+
 def cmd_atlas(args: argparse.Namespace) -> int:
     print(
         "atlas build arrives in phase 3; the vanilla atlas (MC 1.20.1, 352 blocks) is built in",
@@ -349,15 +427,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("convert", help="model → schematic in one go")
     p.add_argument("input", nargs="?", help="model file (.obj/.stl/.glb/.gltf/.png/.jpg)")
-    for add in (
-        _add_import_args,
-        _add_voxelise_args,
-        _add_assign_args,
-        _add_export_args,
-        _add_render_args,
-        _add_common,
-    ):
+    for add in (_add_import_args, _add_voxelise_args, _add_assign_args, _add_export_args, _add_render_args):
         add(p)
+    _add_common(p)
     p.set_defaults(func=cmd_convert)
 
     p = sub.add_parser("voxelise", help="model → voxel grid .npz")
@@ -374,13 +446,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", action="append", metavar="FILE")
     p.set_defaults(func=cmd_assign)
 
-    p = sub.add_parser("export", help="block grid (.npz/.litematic/.schem/.json) → file(s)")
+    p = sub.add_parser("export", help="block grid (.npz/.litematic/.schem/.schematic/.nbt/.json) → file(s)")
     p.add_argument("blocks")
     for add in (_add_export_args, _add_common):
         add(p)
     p.set_defaults(func=cmd_export)
 
-    p = sub.add_parser("render", help="PNG previews of a block grid or schematic")
+    p = sub.add_parser("render", help="PNG previews / layer slices of a block grid or schematic")
     p.add_argument("blocks")
     p.add_argument("--view", dest="render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all")
     p.add_argument("--render-colours", choices=["block", "voxel"])
@@ -388,6 +460,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-px", type=int)
     p.add_argument("--scale", type=int)
     p.add_argument("--no-ao", action="store_true", default=None)
+    p.add_argument("--slices", action="store_true", default=None)
+    p.add_argument("--ghost", action="store_true", default=None)
     p.add_argument("--atlas")
     _add_common(p)
     p.set_defaults(func=cmd_render)
@@ -408,6 +482,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", action="append")
     _add_common(p)
     p.set_defaults(func=cmd_palette)
+
+    p = sub.add_parser("generate", help="run a script on an empty grid (generator), then assign/export")
+    p.add_argument(
+        "--script",
+        required=True,
+        help="python file with apply(vx, ctx) (or apply(bl, ctx) with --kind block)",
+    )
+    p.add_argument("--kind", choices=["voxel", "block"], default="voxel")
+    for add in (_add_voxelise_args, _add_assign_args, _add_export_args, _add_render_args):
+        add(p)
+    _add_common(p)
+    p.set_defaults(func=cmd_generate)
 
     p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack (phase 3)")
     p.add_argument("action", choices=["build"])

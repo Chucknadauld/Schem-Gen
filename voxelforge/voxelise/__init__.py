@@ -11,15 +11,20 @@ from ..voxelgrid import VoxelGrid
 from .base import VoxeliseSettings, fit_mesh, lattice_hits, sample_colours, sample_texture
 from .bvh_ray import voxelise_bvh_ray
 from .fill import fill_interior
+from .ncrb import voxelise_ncrb
 from .ray import voxelise_ray
+from .solid import voxelise_solid
+from .thickness import voxelise_bvh_ray_thickness
 
 Voxeliser = Callable[[Mesh, VoxeliseSettings, np.random.Generator], VoxelGrid]
 
 VOXELISERS: dict[str, Voxeliser] = {
     "ray": voxelise_ray,
     "bvh_ray": voxelise_bvh_ray,
+    "ncrb": voxelise_ncrb,
+    "bvh_ray_thickness": voxelise_bvh_ray_thickness,
+    "solid": voxelise_solid,
 }
-# phase 2: "ncrb", "bvh_ray_thickness", "solid"
 
 
 def voxelise(mesh: Mesh, settings: VoxeliseSettings) -> VoxelGrid:
@@ -33,7 +38,7 @@ def voxelise(mesh: Mesh, settings: VoxeliseSettings) -> VoxelGrid:
         raise ValueError("overlap_rule must be 'average' or 'first'")
     rng = np.random.default_rng(settings.seed)
     grid = fn(mesh, settings, rng)
-    if settings.fill_interior:
+    if settings.fill_interior and settings.algorithm != "solid":
         grid = fill_interior(grid)
     return grid
 
@@ -48,5 +53,8 @@ __all__ = [
     "sample_texture",
     "voxelise",
     "voxelise_bvh_ray",
+    "voxelise_bvh_ray_thickness",
+    "voxelise_ncrb",
     "voxelise_ray",
+    "voxelise_solid",
 ]

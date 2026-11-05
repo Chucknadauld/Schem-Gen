@@ -80,9 +80,11 @@ def test_hollow_fill_modifier():
     assert hollowed.count == 26
 
 
-def test_unknown_and_phase2_modifiers():
+def test_unknown_modifiers():
     g = grid_from([[0, 0, 0]], [[1, 1, 1, 1]])
     with pytest.raises(ValueError, match="Unknown voxel modifier"):
         apply_voxel_modifiers(g, ["sparkle"])
-    with pytest.raises(NotImplementedError):
-        apply_voxel_modifiers(g, ["kmeans:clusters=4"])
+    from voxelforge.modifiers import apply_block_modifiers
+
+    with pytest.raises(ValueError, match="Unknown block modifier"):
+        apply_block_modifiers(None, ["sparkle"])  # type: ignore[arg-type]

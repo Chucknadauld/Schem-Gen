@@ -108,12 +108,62 @@ render_view(blocks, atlas, "iso").save("model_iso.png")
 Every stage is a pure function on explicit data (`Mesh → VoxelGrid → BlockGrid → bytes`);
 runs are deterministic for a given `seed`.
 
+## Modifiers
+
+Voxel modifiers (`--vmod name:key=val,...` or `voxel_modifiers:` in a project file) run on the
+voxel grid before block assignment: `quantise`, `dither`, `noise`, `palette_snap`, `kmeans`,
+`median_cut`, `remap`, `hollow_fill`, `downsample`, `crop`, `translate`, `mirror`, `rotate90`,
+`script`. Block modifiers (`--bmod`, `block_modifiers:`) run on the finished block grid:
+`replace`, `restrict`, `merge_rare`, `strip_unsupported`, `script`.
+
+```sh
+voxelforge convert model.stl -o build.litematic --size 200 \
+  --vmod quantise:factor=8 --vmod kmeans:clusters=24 --vmod hollow_fill:mode=hollow \
+  --bmod merge_rare:min_count=200 --bmod "replace:from=*_concrete_powder,to=minecraft:sand"
+```
+
+`--lighting --light-threshold 1` swaps blocks that would sit in total darkness for the
+closest-colour emissive block (glowstone, sea lantern, froglights, …). `--cache` stores the
+voxel and block stages next to the output so re-running with only block-stage changes skips
+voxelisation. `--slices --ghost` writes one gridded PNG per layer (the layer below at 30 %)
+into `<out>_slices/` for building by hand.
+
+Other outputs: `.schematic` (legacy MCEdit ids, stone for unsupported blocks), `.nbt`
+(structure blocks, tiled into 48³ pieces automatically), `.mcfunction` (greedy `fill` merge,
+`--datapack DIR --namespace vf` for a ready datapack), `.zip` (command-block chunks + README).
+
 ## Porting an ObjToSchematic Lua script
 
-The Python script API (`vx.set/get/get_all/remove/for_each`, `bl.set/get/...`, `ctx`) that
-mirrors the OtS Lua API arrives in phase 2 together with the `script` modifier and
-`voxelforge generate --script`. Until then, preprocess hooks already work:
-`--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
+The script modifier mirrors the OtS Lua API one to one. A voxel script defines
+`apply(vx, ctx)`; a block script `apply(bl, ctx)`. Positions are int 3-tuples (floats raise,
+as in OtS); colours are `(r, g, b)` ints in 0–255.
+
+| Lua (OtS)                         | Python (voxelforge)                      |
+|-----------------------------------|------------------------------------------|
+| `voxels:set(x, y, z, r, g, b)`    | `vx.set((x, y, z), (r, g, b))`           |
+| `voxels:get(x, y, z)`             | `vx.get((x, y, z))` → `(r, g, b)` / None |
+| `voxels:getAll()`                 | `vx.get_all()` → `[Voxel(pos, col)]`     |
+| `voxels:remove(x, y, z)`          | `vx.remove((x, y, z))`                   |
+| `voxels:removeAll()`              | `vx.remove_all()`                        |
+| `voxels:forEach(fn)`              | `vx.for_each(fn)`                        |
+| `blocks:set(x, y, z, "stone")`    | `bl.set((x, y, z), "minecraft:stone")` → bool |
+| `blocks:get/getAll/remove/forEach`| `bl.get/get_all/remove/for_each`         |
+
+`ctx` carries `bounds`, `palette`, `atlas`, `params` (extra keys of the modifier entry),
+`seed` and `rng()`; `vx.as_arrays()` / `vx.set_arrays()` give numpy access for vectorised
+scripts. Example, the OtS "invert colours" script:
+
+```python
+# invert.py — voxelforge convert model.obj --vmod script:path=invert.py
+def apply(vx, ctx):
+    for v in vx.get_all():
+        r, g, b = v.col
+        vx.set(v.pos, (255 - r, 255 - g, 255 - b))
+```
+
+Generators start from an empty grid: `voxelforge generate --script heart.py -o heart.litematic
+--palette wool` (use `--kind block` for an `apply(bl, ctx)` script). Preprocess hooks work the
+same way on meshes: `--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
 
 ## Development
 

@@ -34,9 +34,8 @@ class ModifierContext:
 VoxelModifierFn = Callable[[VoxelGrid, dict[str, Any], ModifierContext], VoxelGrid]
 BlockModifierFn = Callable[[BlockGrid, dict[str, Any], ModifierContext], BlockGrid]
 
-PHASE2_VOXEL = ["noise", "palette_snap", "kmeans", "median_cut", "remap", "downsample", "crop", "translate",
-                "mirror", "rotate90", "script"]  # fmt: skip
-PHASE2_BLOCK = ["replace", "restrict", "merge_rare", "strip_unsupported", "script"]
+PHASE2_VOXEL: list[str] = []
+PHASE2_BLOCK: list[str] = []
 
 
 def _coerce(v: str) -> Any:
@@ -55,13 +54,29 @@ def _coerce(v: str) -> Any:
 
 def parse_modifier_string(text: str) -> dict[str, Any]:
     """`dither:mode=ordered,magnitude=32` → {'dither': {'mode': 'ordered', 'magnitude': 32}};
-    `quantise:5` → {'quantise': 5}; `hollow_fill` → {'hollow_fill': {}}."""
+    `quantise:5` → {'quantise': 5}; `hollow_fill` → {'hollow_fill': {}};
+    `translate:offset=1,2,3` → {'translate': {'offset': [1, 2, 3]}} (comma values without
+    `=` extend the previous key)."""
     name, sep, rest = text.partition(":")
     name = name.strip()
     if not sep or not rest.strip():
         return {name: {}}
     if "=" not in rest:
         return {name: _coerce(rest.strip())}
+    params: dict[str, Any] = {}
+    last: str | None = None
+    for token in rest.split(","):
+        if "=" in token:
+            k, _, v = token.partition("=")
+            last = k.strip()
+            params[last] = _coerce(v.strip())
+        elif last is not None:
+            prev = params[last]
+            params[last] = (prev if isinstance(prev, list) else [prev]) + [_coerce(token.strip())]
+    return {name: params}
+
+
+def _parse_modifier_string_legacy(rest: str, name: str) -> dict[str, Any]:
     params: dict[str, Any] = {}
     for kv in rest.split(","):
         k, _, v = kv.partition("=")
@@ -84,18 +99,37 @@ def normalise_modifier(mod: Modifier) -> tuple[str, dict[str, Any]]:
 
 
 def voxel_registry() -> dict[str, VoxelModifierFn]:
-    from .voxel import dither, hollow_fill, quantise
+    from .voxel import colour_ops, dither, geometry_ops, hollow_fill, quantise
 
     return {
         "quantise": quantise.apply,
         "quantize": quantise.apply,
         "dither": dither.apply,
         "hollow_fill": hollow_fill.apply,
+        "noise": colour_ops.noise,
+        "palette_snap": colour_ops.palette_snap,
+        "kmeans": colour_ops.kmeans,
+        "median_cut": colour_ops.median_cut,
+        "remap": colour_ops.remap,
+        "downsample": geometry_ops.downsample,
+        "crop": geometry_ops.crop,
+        "translate": geometry_ops.translate,
+        "mirror": geometry_ops.mirror,
+        "rotate90": geometry_ops.rotate90,
+        "script": geometry_ops.script,
     }
 
 
 def block_registry() -> dict[str, BlockModifierFn]:
-    return {}
+    from .block import ops
+
+    return {
+        "replace": ops.replace,
+        "restrict": ops.restrict,
+        "merge_rare": ops.merge_rare,
+        "strip_unsupported": ops.strip_unsupported,
+        "script": ops.script,
+    }
 
 
 def apply_voxel_modifiers(

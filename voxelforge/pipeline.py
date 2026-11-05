@@ -1,8 +1,11 @@
 """Pipeline: Config → Mesh → VoxelGrid → BlockGrid → files. Each stage is a pure function;
-`run()` strings them together with timings and a tqdm stage bar."""
+`run()` strings them together with timings, a tqdm stage bar and optional on-disk caching of
+the voxel and block stages (`cache: true` → `<out>/<stem>.vf_voxels.npz`, `.vf_blocks.npz`)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import time
 from collections.abc import Callable, Iterator
@@ -23,7 +26,7 @@ from .mesh import Mesh
 from .modifiers import ModifierContext, apply_block_modifiers, apply_voxel_modifiers
 from .palette import Palette, resolve_palette
 from .preprocess import PreprocessContext, apply_preprocess
-from .render import RenderSettings, render_views
+from .render import RenderSettings, render_slices, render_views
 from .report import Report, build_report, format_table, write_json
 from .voxelgrid import VoxelGrid
 from .voxelise import VoxeliseSettings, voxelise
@@ -42,6 +45,7 @@ class RunResult:
     report_path: Path | None = None
     timings: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    cached: list[str] = field(default_factory=list)
 
 
 @contextmanager
@@ -162,6 +166,10 @@ def export_options(config: Config) -> dict[str, Any]:
         "region_max": e.region_max,
         "version": e.schem_version,
         "variant": e.json_variant,
+        "tile": e.nbt_tile,
+        "datapack": e.datapack,
+        "namespace": e.namespace,
+        "max_commands": e.max_commands,
         **({"name": e.name} if e.name else {}),
     }
 
@@ -170,7 +178,8 @@ def stage_export(bg: BlockGrid, config: Config) -> list[Path]:
     paths = []
     for out in config.export.outputs:
         p = export_blocks(bg, out, **export_options(config))
-        log.info("Wrote %s (%s bytes)", p, f"{p.stat().st_size:,}")
+        if p.exists():
+            log.info("Wrote %s (%s bytes)", p, f"{p.stat().st_size:,}")
         paths.append(p)
     return paths
 
@@ -190,17 +199,23 @@ def _default_stem(config: Config) -> tuple[Path, str]:
 
 
 def stage_render(bg: BlockGrid, config: Config, atlas: Atlas | None) -> list[Path]:
-    if not config.render.views:
+    if not config.render.views and not config.render.slices:
         return []
     out_dir, stem = _default_stem(config)
     if config.render.out_dir:
         out_dir = Path(config.render.out_dir)
+    paths: list[Path] = []
     views = list(config.render.views)
     if "all" in views:
         from .render import VIEWS
 
         views = list(VIEWS)
-    paths = render_views(bg, atlas, out_dir, stem, views, render_settings(config))
+    if views:
+        paths.extend(render_views(bg, atlas, out_dir, stem, views, render_settings(config)))
+    if config.render.slices:
+        slices = render_slices(bg, atlas, out_dir, stem, render_settings(config), config.render.ghost)
+        log.info("Rendered %d slices into %s", len(slices), slices[0].parent if slices else out_dir)
+        paths.extend(slices[:1])
     for p in paths:
         log.info("Rendered %s", p)
     return paths
@@ -217,39 +232,116 @@ def stage_report(bg: BlockGrid, config: Config) -> tuple[Report, Path | None]:
     return report, path
 
 
+# -- stage cache ------------------------------------------------------------------------------------------
+def _input_signature(config: Config) -> dict[str, Any]:
+    sig: dict[str, Any] = {"input": config.input}
+    if config.input:
+        p = config.resolve_path(config.input)
+        if p.exists():
+            st = p.stat()
+            sig["size"] = st.st_size
+            sig["mtime"] = int(st.st_mtime)
+    return sig
+
+
+def voxel_cache_key(config: Config) -> str:
+    d = config.to_dict()
+    payload = {
+        "input": _input_signature(config),
+        "materials": d["materials"],
+        "image_axis": d["image_axis"],
+        "preprocess": d["preprocess"],
+        "voxelise": d["voxelise"],
+        "voxel_modifiers": d["voxel_modifiers"],
+        "seed": d["seed"],
+    }
+    return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def block_cache_key(config: Config) -> str:
+    d = config.to_dict()
+    payload = {
+        "voxels": voxel_cache_key(config),
+        "assign": d["assign"],
+        "block_modifiers": d["block_modifiers"],
+    }
+    return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def cache_paths(config: Config) -> tuple[Path, Path]:
+    out_dir, stem = _default_stem(config)
+    return out_dir / f"{stem}.vf_voxels.npz", out_dir / f"{stem}.vf_blocks.npz"
+
+
+def _cache_valid(path: Path, key: str) -> bool:
+    keyfile = path.with_suffix(path.suffix + ".key")
+    return path.exists() and keyfile.exists() and keyfile.read_text().strip() == key
+
+
+def _cache_store(path: Path, key: str, save: Callable[[Path], None]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save(path)
+    path.with_suffix(path.suffix + ".key").write_text(key + "\n")
+
+
 # -- the whole run --------------------------------------------------------------------------------------
-def run(config: Config, progress: bool = True, on_stage: Callable[[str], None] | None = None) -> RunResult:
+def run(config: Config, progress: bool = True) -> RunResult:
     result = RunResult()
     t = result.timings
     stages = ["import", "preprocess", "voxelise", "voxel modifiers", "assign", "block modifiers", "export"]
-    if config.render.views:
+    if config.render.views or config.render.slices:
         stages.append("render")
     if config.report or config.report_path:
         stages.append("report")
     bar = tqdm(total=len(stages), disable=not progress, unit="stage", leave=False)
+    vox_path, blk_path = cache_paths(config)
+    vkey = voxel_cache_key(config) if config.cache else ""
+    bkey = block_cache_key(config) if config.cache else ""
     try:
-        with _timed("import", t, bar):
-            mesh = stage_import(config)
-            _warn(result, mesh.warnings)
-        with _timed("preprocess", t, bar):
-            mesh = stage_preprocess(mesh, config)
-            result.mesh = mesh
-        with _timed("voxelise", t, bar):
-            grid = stage_voxelise(mesh, config)
-        with _timed("voxel modifiers", t, bar):
-            grid = stage_voxel_modifiers(grid, config)
-            result.voxels = grid
+        grid: VoxelGrid | None = None
+        if config.cache and _cache_valid(vox_path, vkey):
+            grid = VoxelGrid.load_npz(vox_path)
+            result.cached.append("voxels")
+            log.info("Loaded cached voxels from %s (%s voxels)", vox_path, f"{grid.count:,}")
+            for name in ("import", "preprocess", "voxelise", "voxel modifiers"):
+                t[name] = 0.0
+                bar.update(1)
+        else:
+            with _timed("import", t, bar):
+                mesh = stage_import(config)
+                _warn(result, mesh.warnings)
+            with _timed("preprocess", t, bar):
+                mesh = stage_preprocess(mesh, config)
+                result.mesh = mesh
+            with _timed("voxelise", t, bar):
+                grid = stage_voxelise(mesh, config)
+            with _timed("voxel modifiers", t, bar):
+                grid = stage_voxel_modifiers(grid, config)
+            if config.cache:
+                _cache_store(vox_path, vkey, grid.save_npz)
+        result.voxels = grid
+
         with _timed("assign", t, bar):
             atlas, palette = load_atlas_and_palette(config)
             _warn(result, palette.warnings)
-            bg = stage_assign(grid, config, atlas, palette)
-            _warn(result, bg.warnings)
+            if config.cache and _cache_valid(blk_path, bkey):
+                bg = BlockGrid.load_npz(blk_path)
+                result.cached.append("blocks")
+                log.info("Loaded cached blocks from %s", blk_path)
+            else:
+                bg = stage_assign(grid, config, atlas, palette)
+                _warn(result, bg.warnings)
         with _timed("block modifiers", t, bar):
-            bg = stage_block_modifiers(bg, config, atlas, palette)
+            if "blocks" not in result.cached:
+                bg = stage_block_modifiers(bg, config, atlas, palette)
+                _warn(result, bg.warnings)
+                if config.cache:
+                    _cache_store(blk_path, bkey, bg.save_npz)
             result.blocks = bg
         with _timed("export", t, bar):
             result.outputs = stage_export(bg, config)
-        if config.render.views:
+            _warn(result, bg.warnings)
+        if config.render.views or config.render.slices:
             with _timed("render", t, bar):
                 result.renders = stage_render(bg, config, atlas)
         if config.report or config.report_path:
@@ -273,6 +365,8 @@ def summarize(result: RunResult, top: int = 15) -> str:
         lines.append("Renders: " + ", ".join(str(p) for p in result.renders))
     if result.report_path:
         lines.append(f"Report JSON: {result.report_path}")
+    if result.cached:
+        lines.append("From cache: " + ", ".join(result.cached))
     if result.warnings:
         lines.append("Warnings:\n  - " + "\n  - ".join(result.warnings))
     lines.append("Timings: " + ", ".join(f"{k} {v:.2f}s" for k, v in result.timings.items()))

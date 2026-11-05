@@ -150,9 +150,9 @@ def test_region_split(tmp_path, grid):
     assert (schem.width, schem.height, schem.length) == (7, 5, 9)
 
 
-def test_phase2_formats_and_unknown(tmp_path, grid):
+def test_phase3_formats_and_unknown(tmp_path, grid):
     with pytest.raises(NotImplementedError):
-        export_blocks(grid, tmp_path / "x.schematic")
+        export_blocks(grid, tmp_path / "x.glb")
     with pytest.raises(ValueError):
         export_blocks(grid, tmp_path / "x.xyz")
 

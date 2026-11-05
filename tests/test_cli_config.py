@@ -118,7 +118,7 @@ def test_cli_errors(tmp_path, capsys):
     assert main(["convert", "--dump-config"]) == 0
     assert main(["convert", "-q"]) == 2
     obj = _cube_obj(tmp_path)
-    assert main(["convert", str(obj), "-o", str(tmp_path / "x.mcfunction"), "-q"]) == 3  # phase 2 format
+    assert main(["convert", str(obj), "-o", str(tmp_path / "x.glb"), "-q"]) == 3  # phase 3 format
 
 
 def test_config_file_drives_convert(tmp_path):

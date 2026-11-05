@@ -87,23 +87,37 @@ def _chunk_ranges(counts: I64, max_total: int) -> Iterator[tuple[int, int]]:
         start = end
 
 
-def lattice_hits(tri_verts: F64, axis: int, chunk_candidates: int = 1_000_000) -> tuple[I64, F64]:
-    """Intersect every integer lattice line parallel to `axis` with every triangle.
+def lattice_hits(
+    tri_verts: F64,
+    axis: int,
+    chunk_candidates: int = 1_000_000,
+    lattice_lo: F64 | None = None,
+    lattice_hi: F64 | None = None,
+    origin_a: F64 | None = None,
+) -> tuple[I64, F64]:
+    """Intersect every lattice line parallel to `axis` with every triangle.
 
-    For each triangle the lattice lines are those of v1's `_generateRays`: integer
-    coordinates from floor(min) to floor(max) on the two other axes, with the ray origin one
-    unit before floor(min) on `axis`. Returns (tri_idx (K,), points (K,3)) in triangle-major,
-    then row-major lattice order.
+    By default the lattice lines are those of v1's `_generateRays`: integer coordinates from
+    floor(min) to floor(max) on the two other axes, with the ray origin one unit before
+    floor(min) on `axis`. `lattice_lo`/`lattice_hi` ((M,3) floats, only the two other axes are
+    read) and `origin_a` ((M,) ray-origin coordinate along `axis`) override that for NCRB,
+    whose lattice is ceil(min)−offset … floor(max)+offset in steps of 1.
+    Returns (tri_idx (K,), points (K,3)) in triangle-major, then row-major lattice order.
     """
     tv = np.asarray(tri_verts, dtype=np.float64)
     m = tv.shape[0]
     if m == 0:
         return np.zeros(0, np.int64), np.zeros((0, 3), np.float64)
     b, c = _other_axes(axis)
-    lo = np.floor(tv.min(axis=1)).astype(np.int64)  # (M,3)
-    hi = np.floor(tv.max(axis=1)).astype(np.int64)
-    nb = hi[:, b] - lo[:, b] + 1
-    nc = hi[:, c] - lo[:, c] + 1
+    lo = np.floor(tv.min(axis=1)) if lattice_lo is None else np.asarray(lattice_lo, dtype=np.float64)
+    hi = np.floor(tv.max(axis=1)) if lattice_hi is None else np.asarray(lattice_hi, dtype=np.float64)
+    oa = (
+        (np.floor(tv[:, :, axis].min(axis=1)) - 1.0)
+        if origin_a is None
+        else np.asarray(origin_a, dtype=np.float64)
+    )
+    nb = np.maximum(np.floor(hi[:, b] - lo[:, b]).astype(np.int64) + 1, 0)
+    nc = np.maximum(np.floor(hi[:, c] - lo[:, c]).astype(np.int64) + 1, 0)
     counts = nb * nc
     starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
 
@@ -121,7 +135,7 @@ def lattice_hits(tri_verts: F64, axis: int, chunk_candidates: int = 1_000_000) -
         local = np.arange(total, dtype=np.int64) - np.repeat(starts[s:e] - starts[s], cnt)
         nc_t = nc[tri]
         origin = np.empty((total, 3), dtype=np.float64)
-        origin[:, axis] = lo[tri, axis] - 1
+        origin[:, axis] = oa[tri]
         origin[:, b] = lo[tri, b] + local // nc_t
         origin[:, c] = lo[tri, c] + local % nc_t
 

@@ -114,9 +114,6 @@ def assign_blocks(
         raise ValueError("fallable must be replace_falling, replace_fallable or do_nothing")
     if settings.colour_space != "rgb":
         warnings.append(f"colour_space {settings.colour_space!r} is not implemented yet (phase 3); using rgb")
-    if settings.lighting:
-        warnings.append("lighting is not implemented yet (phase 2); ignored")
-
     pal_idx = np.asarray(atlas.index_of(palette.blocks), dtype=np.int64)
     n = grid.count
     if n == 0:
@@ -171,4 +168,9 @@ def assign_blocks(
     bg.voxel_coords = grid.coords
     bg.voxel_colours = grid.colours
     bg.warnings = warnings
+    if settings.lighting:
+        from .lighting import add_light_to_darkness
+
+        bg, light_warnings = add_light_to_darkness(bg, atlas, palette, settings.light_threshold)
+        bg.warnings.extend(light_warnings)
     return bg

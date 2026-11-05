@@ -371,3 +371,80 @@ def render_views(
         img.save(p)
         paths.append(p)
     return paths
+
+
+# -- slices (one PNG per Y layer, for building by hand) ---------------------------------------------------
+def render_slice(
+    bg: BlockGrid, atlas: Atlas | None, y: int, settings: RenderSettings | None = None, ghost: bool = False
+) -> Image.Image:
+    """Layer `y` (local index) seen from above: x to the right, z downwards, a grid line per
+    block (heavier every 10) and the layer below at 30 % when `ghost`."""
+    settings = settings or RenderSettings()
+    dx, dy, dz = (int(d) for d in bg.dims)
+    s = max(settings.scale or 0, 0) or int(max(4, min(24, settings.max_px // max(dx, dz, 1))))
+    margin = 30
+    table = face_colour_table(bg, atlas)
+    vcols: F32 | None = None
+    lookup: AnyArray | None = None
+    if settings.colours == "voxel" and bg.voxel_colours is not None:
+        vcols = _voxel_colour_lookup(bg)
+        all_local = np.argwhere(bg.blocks != 0)
+        lookup = np.zeros(bg.blocks.shape, dtype=np.int64)
+        lookup[all_local[:, 0], all_local[:, 1], all_local[:, 2]] = np.arange(len(all_local))
+
+    def layer_rgb(level: int) -> tuple[F32, BoolArray]:
+        sl = bg.blocks[:, level, :]  # (dx, dz)
+        if vcols is not None and lookup is not None:
+            rgb = vcols[lookup[:, level, :]]
+        else:
+            rgb = table[sl, FACE_NAMES.index("up")]
+        return rgb, sl != 0
+
+    bgc = np.asarray(settings.background[:3], dtype=np.float32) / 255.0
+    img = np.zeros((dz * s + margin, dx * s + margin, 3), dtype=np.float32)
+    img[:] = bgc
+    cells = np.zeros((dz, dx, 3), dtype=np.float32)
+    cells[:] = bgc
+    if ghost and y > 0:
+        rgb, occ = layer_rgb(y - 1)
+        g = rgb.transpose(1, 0, 2)  # (dz, dx, 3)
+        o = occ.T
+        cells[o] = cells[o] * 0.7 + g[o] * 0.3
+    rgb, occ = layer_rgb(y)
+    cells[occ.T] = rgb.transpose(1, 0, 2)[occ.T]
+    big = np.repeat(np.repeat(cells, s, axis=0), s, axis=1)
+    img[margin:, margin:] = big
+    # grid lines
+    line = np.array([0.18, 0.18, 0.18], dtype=np.float32)
+    heavy = np.array([0.55, 0.55, 0.55], dtype=np.float32)
+    for i in range(dx + 1):
+        img[margin:, margin + i * s - (1 if i == dx else 0)] = heavy if i % 10 == 0 else line
+    for j in range(dz + 1):
+        img[margin + j * s - (1 if j == dz else 0), margin:] = heavy if j % 10 == 0 else line
+    pil = Image.fromarray(np.clip(img * 255 + 0.5, 0, 255).astype(np.uint8), "RGB")
+    draw = ImageDraw.Draw(pil)
+    wy = int(bg.origin[1]) + y
+    draw.text((margin, 2), f"y={wy}  layer {y + 1}/{dy}  (x right, z down)", fill=(230, 230, 230))
+    for i in range(0, dx, 10):
+        draw.text((margin + i * s + 1, margin - 12), str(int(bg.origin[0]) + i), fill=(200, 200, 200))
+    for j in range(0, dz, 10):
+        draw.text((1, margin + j * s + 1), str(int(bg.origin[2]) + j), fill=(200, 200, 200))
+    return pil
+
+
+def render_slices(
+    bg: BlockGrid,
+    atlas: Atlas | None,
+    out_dir: str | Path,
+    stem: str,
+    settings: RenderSettings | None = None,
+    ghost: bool = False,
+) -> list[Path]:
+    out_dir = Path(out_dir) / f"{stem}_slices"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for y in range(int(bg.dims[1])):
+        p = out_dir / f"{stem}_y{y:03d}.png"
+        render_slice(bg, atlas, y, settings, ghost).save(p)
+        paths.append(p)
+    return paths
