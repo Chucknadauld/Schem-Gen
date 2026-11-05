@@ -247,7 +247,9 @@ def test_viewer_html(tmp_path, atlas):
     blocks = np.ones((3, 3, 3), dtype=np.int32)
     bg = BlockGrid(blocks, ["minecraft:air", "minecraft:stone"], np.zeros(3, np.int32))
     html = viewer_html(bg, atlas, "cube")
-    assert "<b>cube</b>" in html and "27 blocks" in html and "three@0.160.0" in html
+    assert "<b>cube</b>" in html and "27 blocks" in html
+    # three.js is bundled inline: no network, works offline / behind blockers / as file://
+    assert "data:text/javascript;base64," in html and "cdn.jsdelivr" not in html and "THREE_" not in html
     data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
     assert data["count"] == 26  # the centre block is hidden
     assert main(["view", str(_write_lit(bg, tmp_path)), "-o", str(tmp_path / "v.html")]) == 0

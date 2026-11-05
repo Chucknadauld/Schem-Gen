@@ -167,6 +167,7 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
         base_url = f"http://127.0.0.1:{port}"
         page = urllib.request.urlopen(base_url + "/").read().decode()
         assert "Schem Gen studio" in page
+        assert "data:text/javascript;base64," in page and "cdn.jsdelivr" not in page and "THREE_" not in page
         state = json.loads(urllib.request.urlopen(base_url + "/api/state").read())
         assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and len(state["atlas"]) == 352
         blocks = json.loads(urllib.request.urlopen(base_url + "/api/blocks").read())

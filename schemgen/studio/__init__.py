@@ -395,7 +395,10 @@ class StudioSession:
 
 # -- HTTP ---------------------------------------------------------------------------------------------------
 def _page_html() -> str:
-    return resources.files("schemgen.studio").joinpath("page.html").read_text(encoding="utf-8")
+    from ..threejs import IMPORTMAP_MARKER, importmap_tag, watchdog
+
+    page = resources.files("schemgen.studio").joinpath("page.html").read_text(encoding="utf-8")
+    return page.replace(IMPORTMAP_MARKER, importmap_tag()).replace("<!--THREE_WATCHDOG-->", watchdog("msg"))
 
 
 class StudioHandler(BaseHTTPRequestHandler):

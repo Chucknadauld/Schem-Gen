@@ -1,4 +1,4 @@
-"""Local web viewer: a single self-contained HTML page (three.js from a CDN) showing the block
+"""Local web viewer: a single self-contained HTML page (bundled three.js, no network) showing the block
 grid as instanced cubes coloured by the atlas, with orbit controls and a layer slider."""
 
 from __future__ import annotations
@@ -12,17 +12,17 @@ import numpy as np
 from .atlas import Atlas
 from .blockgrid import BlockGrid
 from .render import face_colour_table
+from .threejs import IMPORTMAP_MARKER, importmap_tag, watchdog
 
 _TEMPLATE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Schem Gen viewer</title>
 <style>html,body{margin:0;height:100%;background:#202020;color:#ddd;font:13px system-ui}
 #hud{position:fixed;left:10px;top:10px;background:rgba(0,0,0,.55);padding:8px 10px;border-radius:6px}
 #hud input{width:220px;vertical-align:middle}</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head>
+<!--THREE_IMPORTMAP--></head>
 <body><div id="hud"><b>__NAME__</b> — __COUNT__ blocks, __DIMS__<br>
 layer <input id="layer" type="range" min="1" max="__DY__" value="__DY__"> <span id="lv">__DY__</span>
-<br>drag: orbit · wheel: zoom · right-drag: pan</div>
+<br>drag: orbit · wheel: zoom · right-drag: pan<br><span id="err"></span></div>
 <script id="data" type="application/json">__DATA__</script>
 <script type="module">
 import * as THREE from 'three';
@@ -55,7 +55,9 @@ slider.oninput = () => { const y = +slider.value; lv.textContent = y; let k = 0;
 addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight;
  camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
-</script></body></html>
+window.__sgReady = true;
+</script>
+<!--THREE_WATCHDOG--></body></html>
 """
 
 
@@ -85,6 +87,8 @@ def viewer_html(bg: BlockGrid, atlas: Atlas | None, name: str = "build", exposed
         .replace("__DIMS__", dims)
         .replace("__DY__", str(int(bg.dims[1])))
         .replace("__DATA__", json.dumps(data))
+        .replace(IMPORTMAP_MARKER, importmap_tag())
+        .replace("<!--THREE_WATCHDOG-->", watchdog("err"))
     )
 
 
