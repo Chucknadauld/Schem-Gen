@@ -65,12 +65,13 @@ def test_cli_new_flags(tmp_path, capsys):
         ]
     )  # fmt: skip
     assert rc == 0
+    run = out.parent / "cube"
     for ext in (".litematic", ".mcfunction", ".nbt", ".schematic"):
-        assert out.with_suffix(ext).exists()
+        assert (run / f"cube{ext}").exists()
     assert (tmp_path / "pack" / "pack.mcmeta").exists()
-    slices = sorted((out.parent / "cube_slices").glob("*.png"))
-    assert len(slices) == load_blocks(out).dims[1]
-    assert (out.parent / "cube.vf_voxels.npz").exists()
+    slices = sorted((run / "slices").glob("*.png"))
+    assert len(slices) == load_blocks(run / "cube.litematic").dims[1]
+    assert (run / "cache_voxels.npz").exists()
     text = capsys.readouterr().out
     assert "mcfunction:" in text
     rc = main(
@@ -95,6 +96,7 @@ def test_generate_command(tmp_path, capsys):
     rc = main(
         ["generate", "--script", str(script), "-o", str(out), "--palette", "wool", "--no-default-vmods", "-q"]
     )
+    out = tmp_path / "bar" / "bar.litematic"
     assert rc == 0 and out.exists()
     bg = load_blocks(out)
     assert bg.count == 12 and set(bg.names_at_positions()) == {"minecraft:red_wool"}
@@ -107,7 +109,7 @@ def test_generate_command(tmp_path, capsys):
     rc = main(
         ["generate", "--script", str(block_script), "--kind", "block", "-o", str(tmp_path / "b.schem"), "-q"]
     )
-    assert rc == 0 and load_blocks(tmp_path / "b.schem").count == 2
+    assert rc == 0 and load_blocks(tmp_path / "b" / "b.schem").count == 2
 
 
 def test_dump_config_has_new_keys(capsys):

@@ -193,9 +193,41 @@ def export_options(config: Config) -> dict[str, Any]:
     }
 
 
+def run_dir_for(path: str | Path) -> Path:
+    """Folder that holds a file's companions (previews, report, cache): the file's own folder when
+    that folder is already named after it, else `<parent>/<stem>/`."""
+    p = Path(path)
+    return p.parent if p.parent.name == p.stem else p.parent / p.stem
+
+
+def run_paths(config: Config) -> tuple[Path, str, list[Path]]:
+    """(run folder, run name, output files). Every run lives in one folder:
+    no `-o`             → `out/<model name>/<model name>.litematic`
+    `-o out/NAME`       → `out/NAME/NAME.litematic` (a path without an extension is a folder)
+    `-o out/NAME.schem` → `out/NAME/NAME.schem`; several `-o` share the first one's folder."""
+    name = config.export.name or (Path(config.input).stem if config.input else "voxelforge")
+    outs = [Path(o) for o in config.export.outputs]
+    if not outs:
+        folder = Path("out") / name
+        return folder, name, [folder / f"{name}.litematic"]
+    first = outs[0]
+    if first.suffix == "":
+        folder, name = first, first.name
+    else:
+        folder, name = run_dir_for(first), first.stem
+    files = []
+    for o in outs:
+        if o.suffix == "":
+            files.append(folder / f"{o.name}.litematic")
+        else:
+            files.append(folder / o.name)
+    return folder, name, files
+
+
 def stage_export(bg: BlockGrid, config: Config, atlas: Atlas | None = None) -> list[Path]:
     paths = []
-    for out in config.export.outputs:
+    _folder, _name, files = run_paths(config)
+    for out in files:
         p = export_blocks(bg, out, atlas=atlas, **export_options(config))
         if p.exists():
             log.info("Wrote %s (%s bytes)", p, f"{p.stat().st_size:,}")
@@ -208,19 +240,10 @@ def render_settings(config: Config) -> RenderSettings:
     return RenderSettings(scale=r.scale, max_px=r.max_px, ao=r.ao, colours=r.colours)
 
 
-def _default_stem(config: Config) -> tuple[Path, str]:
-    if config.export.outputs:
-        first = Path(config.export.outputs[0])
-        return first.parent, first.stem
-    if config.input:
-        return Path("out"), Path(config.input).stem
-    return Path("out"), "voxelforge"
-
-
 def stage_render(bg: BlockGrid, config: Config, atlas: Atlas | None) -> list[Path]:
     if not config.render.views and not config.render.slices:
         return []
-    out_dir, stem = _default_stem(config)
+    out_dir, _name, _files = run_paths(config)
     if config.render.out_dir:
         out_dir = Path(config.render.out_dir)
     paths: list[Path] = []
@@ -230,9 +253,9 @@ def stage_render(bg: BlockGrid, config: Config, atlas: Atlas | None) -> list[Pat
 
         views = list(VIEWS)
     if views:
-        paths.extend(render_views(bg, atlas, out_dir, stem, views, render_settings(config)))
+        paths.extend(render_views(bg, atlas, out_dir, "", views, render_settings(config)))
     if config.render.slices:
-        slices = render_slices(bg, atlas, out_dir, stem, render_settings(config), config.render.ghost)
+        slices = render_slices(bg, atlas, out_dir, "", render_settings(config), config.render.ghost)
         log.info("Rendered %d slices into %s", len(slices), slices[0].parent if slices else out_dir)
         paths.extend(slices[:1])
     for p in paths:
@@ -241,11 +264,11 @@ def stage_render(bg: BlockGrid, config: Config, atlas: Atlas | None) -> list[Pat
 
 
 def stage_report(bg: BlockGrid, config: Config) -> tuple[Report, Path | None]:
-    out_dir, stem = _default_stem(config)
-    report = build_report(bg, stem)
+    out_dir, name, _files = run_paths(config)
+    report = build_report(bg, name)
     path = None
     if config.report or config.report_path:
-        path = Path(config.report_path) if config.report_path else out_dir / f"{stem}_report.json"
+        path = Path(config.report_path) if config.report_path else out_dir / "report.json"
         write_json(report, path)
         log.info("Wrote %s", path)
     return report, path
@@ -288,8 +311,8 @@ def block_cache_key(config: Config) -> str:
 
 
 def cache_paths(config: Config) -> tuple[Path, Path]:
-    out_dir, stem = _default_stem(config)
-    return out_dir / f"{stem}.vf_voxels.npz", out_dir / f"{stem}.vf_blocks.npz"
+    out_dir, _name, _files = run_paths(config)
+    return out_dir / "cache_voxels.npz", out_dir / "cache_blocks.npz"
 
 
 def _cache_valid(path: Path, key: str) -> bool:
@@ -377,7 +400,7 @@ def run(config: Config, progress: bool = True) -> RunResult:
             with _timed("report", t, bar):
                 result.report, result.report_path = stage_report(bg, config)
         else:
-            result.report = build_report(bg, _default_stem(config)[1])
+            result.report = build_report(bg, run_paths(config)[1])
     finally:
         bar.close()
     log.info("Total: %.2fs", sum(t.values()))
@@ -389,6 +412,7 @@ def summarize(result: RunResult, top: int = 15) -> str:
     if result.report is not None:
         lines.append(format_table(result.report, top))
     if result.outputs:
+        lines.append(f"Run folder: {result.outputs[0].parent}")
         lines.append("Outputs: " + ", ".join(str(p) for p in result.outputs))
     if result.renders:
         lines.append("Renders: " + ", ".join(str(p) for p in result.renders))

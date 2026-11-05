@@ -75,11 +75,12 @@ def test_convert_cli_end_to_end(tmp_path, capsys):
         ]
     )  # fmt: skip
     assert rc == 0
-    assert out.exists() and out.with_suffix(".schem").exists()
-    assert (out.parent / "cube_iso.png").exists() and (out.parent / "cube_top.png").exists()
-    report = json.loads((out.parent / "cube_report.json").read_text())
+    run = out.parent / "cube"  # every run gets its own folder
+    assert (run / "cube.litematic").exists() and (run / "cube.schem").exists()
+    assert (run / "iso.png").exists() and (run / "top.png").exists()
+    report = json.loads((run / "report.json").read_text())
     assert report["total_blocks"] == 9**3 - 7**3
-    bg = load_blocks(out)
+    bg = load_blocks(run / "cube.litematic")
     assert bg.dims.tolist() == [9, 9, 9]
     assert all(n.endswith("_concrete") or n == "minecraft:air" for n in bg.palette)
     text = capsys.readouterr().out
@@ -92,10 +93,11 @@ def test_split_commands(tmp_path, capsys):
     assert main(["voxelise", str(obj), "-o", str(vox), "--size", "5", "--no-multisample", "-q"]) == 0
     blocks = tmp_path / "cube.vf_blocks.npz"
     assert main(["assign", str(vox), "-o", str(blocks), "--palette", "wool", "-q"]) == 0
-    lit = tmp_path / "cube.litematic"
-    assert main(["export", str(blocks), "-o", str(lit), "-q"]) == 0
+    assert main(["export", str(blocks), "-o", str(tmp_path / "cube.litematic"), "-q"]) == 0
+    lit = tmp_path / "cube" / "cube.litematic"
+    assert lit.exists()
     assert main(["render", str(lit), "--view", "north", "--scale", "3", "-q"]) == 0
-    assert (tmp_path / "cube_north.png").exists()
+    assert (tmp_path / "cube" / "north.png").exists()
     assert main(["report", str(lit), "--top", "3"]) == 0
     assert "would fall" in capsys.readouterr().out
     bg = load_blocks(lit)
@@ -133,7 +135,7 @@ def test_config_file_drives_convert(tmp_path):
     p = tmp_path / "project.yaml"
     p.write_text(yaml.safe_dump(cfg))
     assert main(["convert", "--config", str(p), "-q"]) == 0
-    data = json.loads((tmp_path / "cfg.json").read_text())
+    data = json.loads((tmp_path / "cfg" / "cfg.json").read_text())
     assert isinstance(data, list) and len(data) == 7**3 - 5**3
     assert {d["block_name"] for d in data} <= {"minecraft:stone", "minecraft:white_wool"}
     assert np.all([set(d) == {"x", "y", "z", "block_name"} for d in data[:3]])

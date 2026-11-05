@@ -367,7 +367,7 @@ def render_views(
     paths = []
     for view in views:
         img = render_view(bg, atlas, view, settings)
-        p = out_dir / f"{stem}_{view}.png"
+        p = out_dir / (f"{stem}_{view}.png" if stem else f"{view}.png")
         img.save(p)
         paths.append(p)
     return paths
@@ -440,11 +440,11 @@ def render_slices(
     settings: RenderSettings | None = None,
     ghost: bool = False,
 ) -> list[Path]:
-    out_dir = Path(out_dir) / f"{stem}_slices"
+    out_dir = Path(out_dir) / (f"{stem}_slices" if stem else "slices")
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for y in range(int(bg.dims[1])):
-        p = out_dir / f"{stem}_y{y:03d}.png"
+        p = out_dir / (f"{stem}_y{y:03d}.png" if stem else f"y{y:03d}.png")
         render_slice(bg, atlas, y, settings, ghost).save(p)
         paths.append(p)
     return paths

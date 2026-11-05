@@ -222,12 +222,6 @@ def _setup_logging(args: argparse.Namespace) -> None:
     logging.basicConfig(level=level, format="%(message)s", stream=sys.stderr)
 
 
-def _default_output(cfg: Config) -> None:
-    if not cfg.export.outputs:
-        stem = Path(cfg.input).stem if cfg.input else "voxelforge"
-        cfg.export.outputs = [str(Path("out") / (stem + ".litematic"))]
-
-
 # -- commands ---------------------------------------------------------------------------------------------
 def cmd_convert(args: argparse.Namespace) -> int:
     from .pipeline import run, summarize
@@ -242,7 +236,6 @@ def cmd_convert(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    _default_output(cfg)
     result = run(cfg, progress=not args.quiet)
     print(summarize(result))
     return 0
@@ -262,8 +255,9 @@ def cmd_voxelise(args: argparse.Namespace) -> int:
     else:
         mesh = stage_preprocess(stage_import(cfg), cfg)
         grid = stage_voxel_modifiers(stage_voxelise(mesh, cfg), cfg)
-    default = Path("out") / (Path(cfg.input or "model").stem + ".vf_voxels.npz")
-    out = Path(args.output[0]) if args.output else default
+    from .pipeline import run_paths
+
+    out = Path(args.output[0]) if args.output else run_paths(cfg)[0] / "voxels.npz"
     out.parent.mkdir(parents=True, exist_ok=True)
     grid.save_npz(out)
     print(f"{out}: {grid.count:,} voxels, dims {tuple(int(d) for d in grid.dims)}")
@@ -280,8 +274,7 @@ def cmd_assign(args: argparse.Namespace) -> int:
     bg = stage_block_modifiers(stage_assign(grid, cfg, atlas, palette), cfg, atlas, palette)
     for w in palette.warnings + bg.warnings:
         logging.getLogger("voxelforge").warning(w)
-    default = Path(args.voxels).with_suffix("").with_suffix(".vf_blocks.npz")
-    out = Path(args.output[0]) if args.output else default
+    out = Path(args.output[0]) if args.output else Path(args.voxels).parent / "blocks.npz"
     out.parent.mkdir(parents=True, exist_ok=True)
     bg.save_npz(out)
     print(f"{out}: {bg.count:,} blocks, {len(bg.palette) - 1} block types")
@@ -302,7 +295,10 @@ def cmd_export(args: argparse.Namespace) -> int:
         from .atlas import load_atlas
 
         atlas = load_atlas(cfg.assign.atlas)
-    for out in args.output:
+    from .pipeline import run_paths
+
+    _folder, _name, files = run_paths(cfg)
+    for out in files:
         p = export_blocks(bg, out, atlas=atlas, **export_options(cfg))
         if p.exists():
             print(f"wrote {p} ({p.stat().st_size:,} bytes)")
@@ -323,12 +319,14 @@ def cmd_render(args: argparse.Namespace) -> int:
     views = cfg.render.views or ([] if cfg.render.slices else ["iso"])
     if "all" in views:
         views = list(VIEWS)
+    from .pipeline import run_dir_for
+
     src = Path(args.blocks)
-    out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else src.parent
-    for p in render_views(bg, atlas, out_dir, src.stem, views, render_settings(cfg)):
+    out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else run_dir_for(src)
+    for p in render_views(bg, atlas, out_dir, "", views, render_settings(cfg)):
         print(p)
     if cfg.render.slices:
-        slices = render_slices(bg, atlas, out_dir, src.stem, render_settings(cfg), cfg.render.ghost)
+        slices = render_slices(bg, atlas, out_dir, "", render_settings(cfg), cfg.render.ghost)
         print(f"{len(slices)} slices in {slices[0].parent}" if slices else "no layers to slice")
     return 0
 
@@ -340,7 +338,9 @@ def cmd_report(args: argparse.Namespace) -> int:
     bg = load_blocks(args.blocks)
     report = build_report(bg, Path(args.blocks).stem)
     print(format_table(report, args.top))
-    out = Path(args.json) if args.json else Path(args.blocks).with_suffix(".report.json")
+    from .pipeline import run_dir_for
+
+    out = Path(args.json) if args.json else run_dir_for(args.blocks) / "report.json"
     write_json(report, out)
     print(f"report JSON: {out}")
     return 0
@@ -383,7 +383,6 @@ def cmd_palette(args: argparse.Namespace) -> int:
 def cmd_generate(args: argparse.Namespace) -> int:
     """Run a voxel (or block) script on an empty grid, then assign/export/render like convert."""
     from .pipeline import (
-        _default_stem,
         load_atlas_and_palette,
         stage_assign,
         stage_block_modifiers,
@@ -400,8 +399,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(cfg.dump_yaml(), end="")
         return 0
     script = Path(args.script)
-    if not cfg.export.outputs:
-        cfg.export.outputs = [str(Path("out") / (script.stem + ".litematic"))]
+    if not cfg.export.outputs and not cfg.export.name:
+        cfg.export.name = script.stem  # run folder out/<script name>/
     atlas, palette = load_atlas_and_palette(cfg)
     sctx = ScriptContext(seed=cfg.seed, atlas=atlas, palette=palette, base_dir=Path(cfg.base_dir or "."))
     if args.kind == "block":
@@ -424,7 +423,6 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print("Renders: " + ", ".join(str(p) for p in renders))
     for w in bg.warnings:
         print(f"note: {w}", file=sys.stderr)
-    _ = _default_stem
     return 0
 
 
@@ -464,8 +462,10 @@ def cmd_view(args: argparse.Namespace) -> int:
 
     bg = load_blocks(args.blocks)
     atlas = load_atlas(args.atlas or "vanilla")
+    from .pipeline import run_dir_for
+
     src = Path(args.blocks)
-    out = Path(args.output[0]) if args.output else src.with_suffix(".html")
+    out = Path(args.output[0]) if args.output else run_dir_for(src) / "viewer.html"
     p = write_viewer(bg, atlas, out, src.stem)
     print(f"{p}: open in a browser ({bg.count:,} blocks)")
     return 0

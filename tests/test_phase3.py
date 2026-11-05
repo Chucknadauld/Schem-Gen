@@ -235,6 +235,7 @@ def test_vox_convert_cli(tmp_path, capsys):
     rc = main(
         ["convert", str(p), "-o", str(out), "--palette", "wool", "--no-default-vmods", "--report", "-q"]
     )
+    out = tmp_path / "flat" / "flat.litematic"
     assert rc == 0 and out.exists()
     text = capsys.readouterr().out
     assert "12 blocks" in text and "red_wool" in text

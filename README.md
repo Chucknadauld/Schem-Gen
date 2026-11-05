@@ -8,6 +8,8 @@ PNG previews and a block report in shulker boxes. numpy-first, built for large b
 Status: **phases 1–3 complete** — see `PROGRESS.md` for the gate reports and the list of
 documented deviations from ObjToSchematic v1.
 
+**New here? Read `USAGE.md`** — a one-page guide to the workflow and every flag.
+
 ## Install
 
 ```sh
@@ -39,6 +41,11 @@ voxelforge render build.litematic --view iso --view top --render-colours block
 voxelforge report build.litematic
 voxelforge palette list | show wool | preview survival-cheap -o sheet.png
 ```
+
+Every run writes into **one folder**: `-o out/NAME` (or `-o out/NAME.litematic`) produces
+`out/NAME/NAME.litematic` plus `iso.png`/`top.png`/…, `slices/`, `report.json` and the
+`cache_*.npz` files; without `-o` the folder is named after the model. `render`, `report` and
+`view` on an existing schematic write next to it in the same way.
 
 Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png`/`.jpg`
 (pixel-art plane, `--image-axis vertical|flat`). Outputs by extension: `.litematic`
