@@ -34,7 +34,10 @@ def voxelise_bvh_ray_thickness(
 
     surface = js_round(pts_all)
     depth = js_round(pts_all + push[idx_all])
-    # interleave (surface, depth) per hit so `first` keeps v1's insertion order
+    # interleave (surface, depth) per hit so `first` keeps v1's insertion order; like v1, the
+    # depth voxel is only added when it differs from the surface voxel (no double counting)
     positions = np.stack([surface, depth], axis=1).reshape(-1, 3).astype(np.int64)
     cols = np.repeat(colours, 2, axis=0)
-    return VoxelGrid.from_hits(positions, cols, settings.overlap_rule)
+    keep = np.ones(len(positions), dtype=bool)
+    keep[1::2] = (depth != surface).any(axis=1)
+    return VoxelGrid.from_hits(positions[keep], cols[keep], settings.overlap_rule)

@@ -63,8 +63,38 @@ def test_light_map_sun_and_shadow(atlas):
     light = lm.light_at_blocks()
     assert light[3, 6, 3] == 15  # roof block sees the sky
     assert light[0, 3, 3] == 14  # side wall: sunlight from the neighbouring column, attenuated once
-    assert light[3, 0, 3] == 0  # floor inside the sealed box is dark
+    assert lm.sun[1 + 3, 1 + 3, 1 + 3] == 0  # air inside the sealed box is dark
+    assert light[3, 0, 3] == 10  # floor block: lit from the air layer under the box, 5 steps in (v1 limits)
     assert lm.sun[1 + 3, 1 + 6 + 1, 1 + 3] == 15  # the cell above the roof
+    thick = assign_blocks(_hollow_box(9, 2), atlas, pal, AssignSettings(smoothness=0.0))
+    lm2 = LightMap(thick)
+    lm2.add_sunlight()
+    assert lm2.light_at_blocks()[1, 1, 4] == 0  # inner wall layer of a 2-thick box is dark
+
+
+def test_sunlight_floods_under_an_overhang(atlas):
+    """A 9×1×9 slab: the air directly under it is lit from the open sides, −1 per step."""
+    pal = resolve_palette("all", atlas)
+    slab = grid_from([[x, 3, z] for x in range(9) for z in range(9)], [[0.6, 0.6, 0.6, 1]])
+    bg = assign_blocks(slab, atlas, pal, AssignSettings(smoothness=0.0))
+    lm = LightMap(bg)
+    lm.add_sunlight()
+    # padded y index 0 is one below the slab (the grid's min y is the slab itself)
+    under = lm.sun[1:-1, 0, 1 + 4].tolist()  # cells one below the slab along x at z = 4
+    assert under == [14, 13, 12, 11, 10, 11, 12, 13, 14]
+    assert lm.sun[1 + 4, 1, 1 + 4] == 15  # the slab block itself is sunlit at its own cell
+
+
+def test_thickness_does_not_double_count_coincident_voxels():
+    quad = solid_mesh([(0, 0, 0), (4, 0, 0), (4, 0, 4), (0, 0, 4)], [[0, 1, 2], [0, 2, 3]])
+    thin = voxelise(
+        quad, VoxeliseSettings(algorithm="bvh_ray", size=5, constraint_axis="x", multisample=False)
+    )
+    thick = voxelise(
+        quad, VoxeliseSettings(algorithm="bvh_ray_thickness", size=5, constraint_axis="x", multisample=False)
+    )
+    assert thick.count == 2 * thin.count  # a flat quad gets exactly one extra layer
+    assert thick.collisions.max() == thin.collisions.max()  # no hit counted twice
 
 
 def test_add_light_to_darkness_swaps_dark_blocks(atlas):
@@ -92,7 +122,7 @@ def test_add_light_to_darkness_swaps_dark_blocks(atlas):
 def test_lighting_via_assign_settings_and_palette_fallback(atlas):
     pal = resolve_palette(["minecraft:white_concrete"], atlas)  # no emissive block in the palette
     bg = assign_blocks(
-        _hollow_box(), atlas, pal, AssignSettings(smoothness=0.0, lighting=True, light_threshold=1)
+        _hollow_box(9, 2), atlas, pal, AssignSettings(smoothness=0.0, lighting=True, light_threshold=1)
     )
     assert any(n in EMISSIVE_BLOCKS for n in bg.palette)
     assert any("palette has no emissive blocks" in w for w in bg.warnings)

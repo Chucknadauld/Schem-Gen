@@ -101,7 +101,8 @@ class LightMap:
         blocked_above = np.cumsum(blocking[:, ::-1, :], axis=1)[:, ::-1, :] - blocking
         lit = self.valid & (blocked_above == 0)
         self.sun[lit] = SUN_MAX
-        self.sun = _attenuate(self.sun, lit & self.passable, self.valid)
+        # then every passable cell passes light on at −1 per step (v1 `_handleSunLightUpdates`)
+        self.sun = _attenuate(self.sun, self.passable, self.valid)
 
     def add_emissive(self) -> None:
         src = np.zeros(self.shape, dtype=bool)
