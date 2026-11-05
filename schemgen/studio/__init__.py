@@ -65,6 +65,11 @@ VOXELISE_KEYS = ("rotate", "swap_yz", "mirror", "size", "axis", "algorithm", "fi
 
 
 def settings_from_config(cfg: Config) -> dict[str, Any]:
+    """Studio controls for a Config — the inverse of `settings_to_config`, so a saved or exported
+    project reopens exactly. Colour steps missing from `voxel_modifiers` are off (the default
+    list carries quantise + dither, so a fresh config still shows them)."""
+    from ..modifiers import normalise_modifier
+
     s = copy.deepcopy(DEFAULT_SETTINGS)
     v, a = cfg.voxelise, cfg.assign
     s.update(
@@ -80,13 +85,34 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["swap_yz"] = True
         elif isinstance(op, dict) and "mirror" in op:
             s["mirror"] = str(op["mirror"])
+    s.update(quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_levels=False)
     for mod in cfg.voxel_modifiers:
-        if isinstance(mod, dict) and "quantise" in mod:
-            s["quantise"] = float(mod["quantise"].get("factor", 32))
-        if isinstance(mod, dict) and "dither" in mod:
-            s["dither_mode"] = mod["dither"].get("mode", "ordered")
-            s["dither_magnitude"] = float(mod["dither"].get("magnitude", 32))
-    if isinstance(a.palette, str):
+        try:
+            name, params = normalise_modifier(mod)
+        except (TypeError, ValueError):
+            continue
+        if name == "quantise":
+            s["quantise"] = float(params.get("factor", 32))
+        elif name == "dither":
+            s["dither_mode"] = str(params.get("mode", "ordered"))
+            s["dither_magnitude"] = float(params.get("magnitude", 32))
+        elif name == "adjust":
+            for k in ("brightness", "contrast", "saturation", "gamma"):
+                if k in params:
+                    s[k] = float(params[k])
+        elif name == "auto_levels":
+            s["auto_levels"] = True
+        elif name == "kmeans":
+            s["kmeans"] = int(params.get("clusters", 0))
+        elif name == "hollow_fill" and params.get("mode", "fill") == "hollow":
+            s["hollow"] = True
+    if isinstance(a.palette, dict):
+        s["palette"] = {
+            "name": str(a.palette.get("name") or "studio"),
+            "blocks": [namespace_block(b) for b in a.palette.get("include") or a.palette.get("blocks") or []],
+            "bias": {namespace_block(k): float(x) for k, x in (a.palette.get("bias") or {}).items()},
+        }
+    elif isinstance(a.palette, str):
         s["palette"] = {"name": a.palette, "blocks": [], "bias": dict(a.bias or {})}
     return s
 
@@ -154,26 +180,85 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     return cfg
 
 
+# -- saved projects (favourites) ---------------------------------------------------------------
+# Only the parts that define the look are saved; export folder, install dir etc. keep following
+# the user's config. The model path is absolute so a project opens from any folder.
+PROJECT_SECTIONS = (
+    "input", "seed", "image_axis", "materials", "preprocess", "voxelise", "voxel_modifiers", "assign",
+)  # fmt: skip
+
+
+def projects_dir() -> Path:
+    from ..userconfig import user_dir
+
+    return user_dir() / "projects"
+
+
+def _safe_name(name: str) -> str:
+    clean = "".join(c if c.isalnum() or c in "-_ ." else "_" for c in name.strip()).strip(" .")
+    if not clean:
+        raise ValueError("give the project a name")
+    return clean
+
+
+def project_data(cfg: Config, model: Path) -> dict[str, Any]:
+    d = cfg.to_dict()
+    out = {k: d[k] for k in PROJECT_SECTIONS if k in d}
+    out["input"] = str(model.expanduser().resolve())
+    return out
+
+
+def find_project(name_or_path: str | Path) -> Path | None:
+    """A project file by path, or a saved name in ~/.schemgen/projects/."""
+    p = Path(name_or_path).expanduser()
+    if p.suffix.lower() in (".yaml", ".yml", ".json") and p.is_file():
+        return p
+    saved = projects_dir() / f"{_safe_name(str(name_or_path))}.yaml"
+    return saved if saved.is_file() else None
+
+
+def project_model(cfg: Config, project: Path) -> Path:
+    """The model a project refers to: absolute, relative to the cwd, or relative to the file."""
+    if not cfg.input:
+        raise ValueError(f"{project} has no `input` model")
+    p = Path(cfg.input).expanduser()
+    if not p.exists():
+        p = cfg.resolve_path(cfg.input)
+    if not p.exists():
+        raise FileNotFoundError(f"model not found: {cfg.input} (from {project})")
+    return p
+
+
+def list_projects() -> list[dict[str, Any]]:
+    import yaml
+
+    out = []
+    d = projects_dir()
+    for f in sorted(d.glob("*.yaml")) if d.exists() else []:
+        try:
+            data = yaml.safe_load(f.read_text()) or {}
+        except Exception:  # noqa: BLE001 — a broken file still shows up, by name
+            data = {}
+        v = data.get("voxelise") or {}
+        out.append(
+            {
+                "name": f.stem,
+                "model": str(data.get("input") or "?"),
+                "size": v.get("size"),
+                "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime)),
+                "path": str(f),
+            }
+        )
+    return out
+
+
 class StudioSession:
     def __init__(self, model: str | Path, base: Config) -> None:
-        from ..pipeline import is_vox_input
-
-        self.model = Path(model)
-        self.base = base
-        self.atlas = load_atlas(base.assign.atlas)
         self.mesh: Mesh | None = None
         self.vox_grid: VoxelGrid | None = None
-        probe = copy.deepcopy(base)
-        probe.input = str(self.model)
-        if is_vox_input(probe):
-            from ..importers.vox import load_vox
-
-            self.vox_grid = load_vox(self.model)
-        else:
-            self.mesh = load_mesh(self.model, base.materials or None, base.image_axis)
-        self.settings = settings_from_config(base)
-        self.settings["palette"]["bias"] = {k: float(v) for k, v in (base.assign.bias or {}).items()}
-        self._voxel_cache: dict[str, VoxelGrid] = {}
+        self.project: str | None = None  # saved-project name this session was opened from / saved as
+        self._open_request: tuple[Path, Config, str | None] | None = None
+        self._load(Path(model), base)
         self.lock = threading.Lock()
         self.pending: dict[str, Any] | None = dict(self.settings)
         self.event = threading.Event()
@@ -193,6 +278,61 @@ class StudioSession:
         self._thread.start()
         self.event.set()
 
+    def _load(self, model: Path, base: Config) -> None:
+        """Load `model` with `base` settings (startup, or switching to a saved project)."""
+        from ..pipeline import is_vox_input
+
+        self.model = model
+        self.base = base
+        self.atlas = load_atlas(base.assign.atlas)
+        probe = copy.deepcopy(base)
+        probe.input = str(model)
+        mesh: Mesh | None = None
+        vox: VoxelGrid | None = None
+        if is_vox_input(probe):
+            from ..importers.vox import load_vox
+
+            vox = load_vox(model)
+        else:
+            mesh = load_mesh(model, base.materials or None, base.image_axis)
+        self.mesh, self.vox_grid = mesh, vox
+        self._voxel_cache: dict[str, VoxelGrid] = {}
+        self.settings = settings_from_config(base)
+        self.latest: dict[str, Any] = self.settings
+        if not self.settings["palette"]["bias"]:
+            self.settings["palette"]["bias"] = {
+                namespace_block(k): float(v) for k, v in (base.assign.bias or {}).items()
+            }
+
+    # -- saved projects ----------------------------------------------------------------
+    def save_project(self, name: str) -> Path:
+        import yaml
+
+        name = _safe_name(name)
+        d = projects_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        path = d / f"{name}.yaml"
+        data = project_data(self.config(), self.model)
+        shown = f'"{name}"' if " " in name else name
+        header = f"# Schem Gen studio project '{name}' — reopen with: schemgen studio {shown}\n"
+        path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        self.project = name
+        return path
+
+    def open_project(self, name_or_path: str) -> None:
+        """Switch this studio to a saved project (model + settings); loads in the worker thread."""
+        from ..userconfig import load_layered
+
+        path = find_project(name_or_path)
+        if path is None:
+            raise FileNotFoundError(f"no saved project {name_or_path!r} in {projects_dir()}")
+        cfg = load_layered(path)
+        model = project_model(cfg, path)
+        with self.lock:
+            self._open_request = (model, cfg, path.stem if path.parent == projects_dir() else None)
+            self.pending = None
+        self.event.set()
+
     # -- settings ---------------------------------------------------------------------
     def update(self, patch: dict[str, Any]) -> None:
         with self.lock:
@@ -207,10 +347,13 @@ class StudioSession:
                 else:
                     s[k] = v
             self.pending = s
+            self.latest = s
         self.event.set()
 
     def config(self) -> Config:
-        return settings_to_config(self.settings, self.base)
+        """Config for the most recently requested settings — including a change the worker is
+        still computing — so save/export never lag one edit behind."""
+        return settings_to_config(self.latest, self.base)
 
     # -- compute ------------------------------------------------------------------------
     def _worker(self) -> None:
@@ -220,6 +363,23 @@ class StudioSession:
             with self.lock:
                 s = self.pending
                 self.pending = None
+                req = self._open_request
+                self._open_request = None
+            if req is not None:
+                self.busy = True
+                self.error = None
+                self.message = "loading model"
+                try:
+                    self._load(req[0], req[1])
+                    self.project = req[2]
+                    self.defaults = None  # reset buttons now return to the project's values
+                    self.blocks = self.report = self.payload = None
+                    s = dict(self.settings)
+                except Exception as exc:  # noqa: BLE001
+                    self.error = f"{type(exc).__name__}: {exc}"
+                    self.message = "error"
+                    self.busy = False
+                    continue
             if s is None:
                 continue
             self.busy = True
@@ -291,6 +451,9 @@ class StudioSession:
             ]
         return {
             "model": self.model.name,
+            "model_path": str(self.model),
+            "project": self.project,
+            "saved": list_projects(),
             "triangles": self.mesh.triangle_count if self.mesh else 0,
             "settings": self.settings,
             "defaults": self.defaults,
@@ -440,6 +603,12 @@ class StudioHandler(BaseHTTPRequestHandler):
             if url.path == "/api/settings":
                 s.update(body)
                 self._json({"ok": True})
+            elif url.path == "/api/project/save":
+                p = s.save_project(str(body.get("name") or ""))
+                self._json({"ok": True, "path": str(p), "name": p.stem})
+            elif url.path == "/api/project/open":
+                s.open_project(str(body.get("name") or ""))
+                self._json({"ok": True})
             elif url.path == "/api/palette/save":
                 p = s.save_palette(
                     str(body["name"]), list(body.get("blocks") or []), dict(body.get("bias") or {})
@@ -478,8 +647,15 @@ def _bind(session: StudioSession, explicit: int | None, default: int, tries: int
     return make_server(session, 0)  # any free port
 
 
-def serve(model: str | Path, base: Config, port: int | None = None, open_browser: bool | None = None) -> None:
+def serve(
+    model: str | Path,
+    base: Config,
+    port: int | None = None,
+    open_browser: bool | None = None,
+    project: str | None = None,
+) -> None:
     session = StudioSession(model, base)
+    session.project = project
     server = _bind(session, port, base.studio.port)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"schemgen studio: {url}  (Ctrl-C to stop)")

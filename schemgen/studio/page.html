@@ -26,6 +26,10 @@ button.sec{background:#444}
 details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
 .hint{color:#888;font-size:11px}
 #expMsg{white-space:pre-wrap;word-break:break-all}
+#projList .row{margin:2px 0;padding:2px 4px;border-radius:4px}
+#projList .row.cur{background:#2f3b48}
+#projList .pn{flex:1;font-weight:600}
+#projList .hint{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #installDir{word-break:break-all}
 .rst{background:none;border:0;color:#fc6;cursor:pointer;padding:0 3px;font-size:14px;line-height:1;display:none}
 .rst.on{display:inline-block}
@@ -40,6 +44,11 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <br><label title="off = flat average colours, only for checking the colour match"><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
 <div id="panel">
 <div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
+<h3>Saved</h3>
+<div class="row"><input type="text" id="projName" placeholder="name this version" style="flex:1;width:auto"><button id="saveProj" title="save the model and every setting under this name">save</button></div>
+<div id="projList"></div>
+<div id="projMsg" class="hint"></div>
+
 <h3>Model</h3>
 <div class="row"><label>rotate x</label><input type="range" id="rx" min="-180" max="180" step="1" data-k="rotate" data-i="0"><span class="val" id="rx_v">0</span></div>
 <div class="row"><label>rotate y</label><input type="range" id="ry" min="-180" max="180" step="1" data-k="rotate" data-i="1"><span class="val" id="ry_v">0</span></div>
@@ -141,6 +150,8 @@ function setControls(s){
   suppress = false;
 }
 let timer = null, queue = {};
+async function flush(){ clearTimeout(timer); if (!Object.keys(queue).length) return;
+  const body = queue; queue = {}; await fetch('/api/settings', {method:'POST', body: JSON.stringify(body)}); }
 function send(patch){ Object.assign(queue, patch); clearTimeout(timer); timer = setTimeout(async () => {
   const body = queue; queue = {}; await fetch('/api/settings', {method:'POST', body: JSON.stringify(body)}); }, 180); }
 for (const el of document.querySelectorAll('[data-k]')) {
@@ -258,6 +269,33 @@ function refreshResets(){
 }
 $('resetAll').onclick = () => { resetEls(ctlEls); if (paletteChanged()) resetPalette(); };
 
+// --- saved projects (favourites) -------------------------------------------------------------------
+let savedKey = '', lastModel = null;
+function renderSaved(s){
+  const key = JSON.stringify([s.saved, s.project]); if (key === savedKey) return; savedKey = key;
+  const list = $('projList'); list.innerHTML = '';
+  if (!s.saved.length) { list.innerHTML = '<div class="hint">nothing saved yet — name this version and press save</div>'; return; }
+  for (const p of s.saved) {
+    const cur = p.name === s.project, row = document.createElement('div'); row.className = 'row' + (cur ? ' cur' : '');
+    const n = document.createElement('span'); n.className = 'pn'; n.textContent = p.name;
+    const sub = document.createElement('span'); sub.className = 'hint';
+    sub.textContent = p.model.split('/').pop() + (p.size ? ' · ' + p.size : ''); row.title = `${p.model}\nsaved ${p.modified}`;
+    const b = document.createElement('button'); b.className = 'sec'; b.textContent = cur ? 'current' : 'open'; b.disabled = cur;
+    b.onclick = async () => { $('projMsg').textContent = `opening ${p.name}…`;
+      const r = await (await fetch('/api/project/open', {method:'POST', body: JSON.stringify({name: p.name})})).json();
+      $('projMsg').textContent = r.error || ''; };
+    row.append(n, sub, b); list.appendChild(row);
+  }
+}
+$('saveProj').onclick = async () => {
+  const name = $('projName').value.trim(); if (!name) { $('projMsg').textContent = 'give this version a name'; return; }
+  await flush();
+  const r = await (await fetch('/api/project/save', {method:'POST', body: JSON.stringify({name})})).json();
+  const q = /\s/.test(r.name || '') ? `"${r.name}"` : r.name;
+  $('projMsg').textContent = r.error || `saved “${r.name}” — reopen any time with: schemgen studio ${q}`;
+  if (!r.error) $('expName').value = r.name;
+};
+
 // --- export -----------------------------------------------------------------------------------
 $('export').onclick = async () => { $('expMsg').textContent = 'exporting full run…';
   const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
@@ -272,7 +310,11 @@ $('install').onchange = () => { $('installDir').style.opacity = $('install').che
 async function poll(){
   try {
     const s = await (await fetch('/api/state')).json(); state = s; if (s.defaults) defaults = s.defaults;
-    $('model').textContent = s.model; $('installDir').textContent = '→ ' + s.install_dir; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
+    $('model').textContent = s.model; renderSaved(s);
+    if (s.model_path !== lastModel) {   // first load, or switched to another saved project
+      lastModel = s.model_path; fitted = false;
+      const base = s.project || s.model.replace(/\.[^.]+$/, ''); $('expName').value = base; $('projName').value = base;
+    } $('installDir').textContent = '→ ' + s.install_dir; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
     $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
     if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
     if (!atlasList.length) { atlasList = s.atlas; buildGrid(); if (!$('expName').value) $('expName').value = s.model.replace(/\.[^.]+$/, ''); }

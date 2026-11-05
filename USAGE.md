@@ -47,6 +47,19 @@ smooth-lighting corner shadows, 70° field of view, daytime sky. Untick **Minecr
 see flat average colours instead (useful for judging the colour match, not what you will get).
 For the PNGs the same switch is `--render-colours block` (flat) or `voxel` (the model's own colours).
 
+### Saving favourites
+In the studio's **Saved** section (top of the panel), type a name and press **save**: the model
+and every setting (rotation, size, colour sliders, palette with your block picks and biases…)
+go to `~/.schemgen/projects/NAME.yaml`. Nothing is exported. Later:
+```sh
+uv run schemgen studio                 # list saved projects
+uv run schemgen studio "skull vivid"   # reopen one (quote names with spaces)
+```
+Inside a running studio, **open** next to a saved name switches to it (another model is fine).
+Save again under the same name to update it. A `project.yaml` from **Export full run** opens the
+same way: `schemgen studio out/NAME/project.yaml`. Saved projects keep only the look; export and
+install settings always follow your config.
+
 ### Comparing versions side by side
 Start a studio per model or per variant in separate terminals. Each takes the next free port
 (8766, 8767, …) and opens its own tab, so you can tile the tabs and compare:

@@ -463,13 +463,38 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_studio(args: argparse.Namespace) -> int:
-    from .studio import serve
+    from .studio import find_project, list_projects, project_model, projects_dir, serve
 
-    cfg = config_from_args(args)
-    if not cfg.input:
-        print("studio: a model file is required", file=sys.stderr)
-        return 2
-    serve(cfg.input, cfg, port=args.port, open_browser=False if args.no_open else None)
+    if not args.input:
+        saved = list_projects()
+        if not saved:
+            print(f"No saved projects yet ({projects_dir()}). Start one with: schemgen studio MODEL")
+            print("then press 'save' in the studio's Saved section.")
+            return 0
+        print(f"Saved projects ({projects_dir()}):")
+        for p in saved:
+            size = f"  size {p['size']}" if p["size"] else ""
+            print(f"  {p['name']:24s} {Path(p['model']).name}{size}  ({p['modified']})")
+        print('\nOpen one with: schemgen studio NAME   (quote names with spaces: "my fav")')
+        return 0
+    arg = Path(args.input).expanduser()
+    is_model = arg.is_file() and arg.suffix.lower() not in (".yaml", ".yml")
+    project = None if is_model else find_project(args.input)
+    if project is not None:
+        # a saved name or a project.yaml: its settings layer over your config; flags still win
+        args.config = str(project)
+        args.input = None
+        cfg = config_from_args(args)
+        model = project_model(cfg, project)
+    else:
+        cfg = config_from_args(args)
+        if not cfg.input or not Path(cfg.input).expanduser().exists():
+            print(f"studio: {args.input!r} is not a model file or a saved project", file=sys.stderr)
+            print("        run `schemgen studio` to list saved projects", file=sys.stderr)
+            return 2
+        model = Path(cfg.input).expanduser()
+    name = project.stem if project is not None and project.parent == projects_dir() else None
+    serve(model, cfg, port=args.port, open_browser=False if args.no_open else None, project=name)
     return 0
 
 
@@ -621,7 +646,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "studio", help="live tweaking in the browser: model → blocks with sliders and a palette editor"
     )
-    p.add_argument("input", help="model file")
+    p.add_argument(
+        "input",
+        nargs="?",
+        help="model file, a saved project name, or a project.yaml; omit to list saved projects",
+    )
     p.add_argument("--port", type=int)
     p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     for add in (_add_import_args, _add_voxelise_args, _add_assign_args):
