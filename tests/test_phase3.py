@@ -255,3 +255,59 @@ def test_viewer_html(tmp_path, atlas):
 
 def _write_lit(bg, tmp_path):
     return export_blocks(bg, tmp_path / "c.litematic")
+
+
+def test_sheet_keeps_translucent_pixels(tmp_path):
+    jar = _mini_jar(
+        tmp_path / "glass.jar",
+        extra_models={
+            "glass.json": {"parent": "minecraft:block/cube_all", "textures": {"all": "block/glass"}}
+        },
+        extra_textures={"glass.png": _png((255, 255, 255), alpha=102)},
+    )
+    atlas, sheet, _ = build_atlas(jar, tint="none")
+    t = atlas["textures"]["minecraft:block/glass"]
+    px = sheet.getpixel(((3 * t["atlasColumn"] + 1) * 16 + 5, (3 * t["atlasRow"] + 1) * 16 + 5))
+    assert px == (255, 255, 255, 102)  # exact source pixel, not alpha-squared / whitened
+    assert t["colour"]["a"] == pytest.approx(102 / 255)
+
+
+def test_vox_scene_graph_translations(tmp_path):
+    import struct
+
+    def chunk(cid, body):
+        return cid + struct.pack("<ii", len(body), 0) + body
+
+    def vdict(d):
+        out = struct.pack("<i", len(d))
+        for k, v in d.items():
+            out += struct.pack("<i", len(k)) + k.encode() + struct.pack("<i", len(v)) + v.encode()
+        return out
+
+    model = chunk(b"SIZE", struct.pack("<iii", 1, 1, 1)) + chunk(
+        b"XYZI", struct.pack("<i", 1) + bytes([0, 0, 0, 1])
+    )
+    pal = bytes([255, 0, 0, 255]) + bytes(255 * 4)
+    graph = (
+        chunk(b"nTRN", struct.pack("<i", 0) + vdict({}) + struct.pack("<iiii", 1, -1, -1, 1) + vdict({}))
+        + chunk(b"nGRP", struct.pack("<i", 1) + vdict({}) + struct.pack("<iii", 2, 2, 4))
+        + chunk(b"nTRN", struct.pack("<i", 2) + vdict({}) + struct.pack("<iiii", 3, -1, -1, 1) + vdict({}))
+        + chunk(
+            b"nSHP",
+            struct.pack("<i", 3) + vdict({}) + struct.pack("<i", 1) + struct.pack("<i", 0) + vdict({}),
+        )
+        + chunk(
+            b"nTRN",
+            struct.pack("<i", 4) + vdict({}) + struct.pack("<iiii", 5, -1, -1, 1) + vdict({"_t": "5 0 3"}),
+        )
+        + chunk(
+            b"nSHP",
+            struct.pack("<i", 5) + vdict({}) + struct.pack("<i", 1) + struct.pack("<i", 1) + vdict({}),
+        )
+    )
+    content = model + model + chunk(b"RGBA", pal) + graph
+    p = tmp_path / "scene.vox"
+    p.write_bytes(b"VOX " + struct.pack("<i", 150) + b"MAIN" + struct.pack("<ii", 0, len(content)) + content)
+    grid = load_vox(p)
+    assert sorted(grid.coords.tolist()) == [[0, 0, 0], [5, 3, 0]]  # vox (5, 0, 3) → MC (5, 3, −0)
+    np.testing.assert_allclose(grid.colours[:, :3], [[1, 0, 0], [1, 0, 0]])

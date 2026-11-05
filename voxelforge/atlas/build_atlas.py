@@ -301,7 +301,9 @@ def build_atlas(
             tile = Image.fromarray(np.clip(arr + 0.5, 0, 255).astype(np.uint8), "RGBA")
         for dx in range(3):
             for dy in range(3):
-                sheet.paste(tile, (col * cell * 3 + dx * cell, row * cell * 3 + dy * cell), tile)
+                # plain copy (no mask): cells never overlap and the sheet is already transparent, so
+                # translucent textures keep their exact RGBA like v1's `blend: 'over'` on an alpha-0 base
+                sheet.paste(tile, (col * cell * 3 + dx * cell, row * cell * 3 + dy * cell))
 
     out_blocks = []
     for b in blocks:
