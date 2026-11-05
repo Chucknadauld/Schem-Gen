@@ -99,13 +99,15 @@ def normalise_modifier(mod: Modifier) -> tuple[str, dict[str, Any]]:
 
 
 def voxel_registry() -> dict[str, VoxelModifierFn]:
-    from .voxel import colour_ops, dither, geometry_ops, hollow_fill, quantise
+    from .voxel import adjust, colour_ops, dither, geometry_ops, hollow_fill, quantise
 
     return {
         "quantise": quantise.apply,
         "quantize": quantise.apply,
         "dither": dither.apply,
         "hollow_fill": hollow_fill.apply,
+        "adjust": adjust.apply,
+        "auto_levels": adjust.auto_levels,
         "noise": colour_ops.noise,
         "palette_snap": colour_ops.palette_snap,
         "kmeans": colour_ops.kmeans,

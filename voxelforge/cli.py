@@ -143,7 +143,9 @@ def _set(obj: Any, attr: str, value: Any) -> None:
 
 
 def config_from_args(args: argparse.Namespace) -> Config:
-    cfg = Config.load(args.config) if getattr(args, "config", None) else Config()
+    from .userconfig import load_layered
+
+    cfg = load_layered(getattr(args, "config", None))
     if getattr(args, "input", None):
         cfg.input = args.input
     _set(cfg, "seed", getattr(args, "seed", None))
@@ -443,6 +445,42 @@ def cmd_generate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_studio(args: argparse.Namespace) -> int:
+    from .studio import serve
+
+    cfg = config_from_args(args)
+    if not cfg.input:
+        print("studio: a model file is required", file=sys.stderr)
+        return 2
+    serve(cfg.input, cfg, port=args.port, open_browser=False if args.no_open else None)
+    return 0
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    from .userconfig import init_user_config, layered_sources, load_layered, user_config_path
+
+    if args.action == "init":
+        try:
+            p = init_user_config(force=bool(args.force))
+        except FileExistsError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"wrote {p} — edit it; `voxelforge config show` prints the effective settings")
+        return 0
+    if args.action == "path":
+        print(user_config_path())
+        return 0
+    sources = layered_sources(getattr(args, "config", None))
+    if sources:
+        print("# settings files, in load order (later wins):", file=sys.stderr)
+        for label, path in sources:
+            print(f"#   {label}: {path}", file=sys.stderr)
+    else:
+        print("# no settings files found; run `voxelforge config init`", file=sys.stderr)
+    print(load_layered(getattr(args, "config", None)).dump_yaml(), end="")
+    return 0
+
+
 def cmd_atlas(args: argparse.Namespace) -> int:
     from .atlas.build_atlas import build_atlas, write_atlas
 
@@ -562,6 +600,23 @@ def build_parser() -> argparse.ArgumentParser:
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_generate)
+
+    p = sub.add_parser(
+        "studio", help="live tweaking in the browser: model → blocks with sliders and a palette editor"
+    )
+    p.add_argument("input", help="model file")
+    p.add_argument("--port", type=int)
+    p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
+    for add in (_add_import_args, _add_voxelise_args, _add_assign_args):
+        add(p)
+    _add_common(p)
+    p.set_defaults(func=cmd_studio)
+
+    p = sub.add_parser("config", help="user settings file: init | show | path")
+    p.add_argument("action", choices=["init", "show", "path"])
+    p.add_argument("--config", metavar="FILE")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_config)
 
     p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack")
     p.add_argument("action", choices=["build"])

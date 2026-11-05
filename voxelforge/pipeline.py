@@ -20,6 +20,7 @@ from .assign import AssignSettings, assign_blocks
 from .atlas import Atlas, load_atlas
 from .blockgrid import BlockGrid
 from .config import Config
+from .constants import namespace_block
 from .exporters import export_blocks
 from .importers import load_mesh
 from .mesh import Mesh
@@ -142,8 +143,10 @@ def stage_voxel_modifiers(grid: VoxelGrid, config: Config) -> VoxelGrid:
 
 
 def load_atlas_and_palette(config: Config) -> tuple[Atlas, Palette]:
+    from .userconfig import palette_search_dirs
+
     atlas = load_atlas(config.assign.atlas)
-    search = [Path(config.base_dir)] if config.base_dir else [Path.cwd()]
+    search = palette_search_dirs(config)
     palette = resolve_palette(
         config.assign.palette, atlas, config.assign.include, config.assign.exclude, search
     )
@@ -160,6 +163,7 @@ def assign_settings(config: Config) -> AssignSettings:
         lighting=a.lighting,
         light_threshold=a.light_threshold,
         colour_space=a.colour_space,
+        bias={namespace_block(k): float(v) for k, v in (a.bias or {}).items()},
     )
 
 

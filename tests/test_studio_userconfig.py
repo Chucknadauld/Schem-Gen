@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import threading
+import urllib.request
+
+import numpy as np
+import pytest
+
+from tests.conftest import CUBE_TRIS, CUBE_VERTS, grid_from, write_obj
+from voxelforge.assign import AssignSettings, BlockMatcher, assign_blocks
+from voxelforge.cli import main
+from voxelforge.config import Config
+from voxelforge.modifiers import apply_voxel_modifiers
+from voxelforge.modifiers.voxel.adjust import adjust_colours
+from voxelforge.palette import Palette, resolve_palette
+from voxelforge.studio import DEFAULT_SETTINGS, StudioSession, make_server, settings_to_config
+from voxelforge.userconfig import load_layered, merge, palette_search_dirs
+
+
+# -- adjust / auto_levels ----------------------------------------------------------------------------
+def test_adjust_maths():
+    c = np.array([[0.5, 0.5, 0.5], [0.2, 0.4, 0.6]])
+    np.testing.assert_allclose(adjust_colours(c, brightness=0.1)[0], [0.6, 0.6, 0.6])
+    np.testing.assert_allclose(adjust_colours(c, contrast=2.0)[1], [0.0, 0.3, 0.7], atol=1e-6)
+    grey = adjust_colours(c, saturation=0.0)[1]
+    assert grey[0] == pytest.approx(grey[1]) == pytest.approx(grey[2])
+    np.testing.assert_allclose(adjust_colours(np.array([[0.25, 0.25, 0.25]]), gamma=2.0)[0], [0.5, 0.5, 0.5])
+    assert adjust_colours(np.array([[1.5, -1, 0.5]])).max() <= 1.0
+    g = grid_from(
+        [[0, 0, 0], [1, 0, 0], [2, 0, 0]], [[0.2, 0.2, 0.2, 1], [0.5, 0.5, 0.5, 1], [0.8, 0.8, 0.8, 1]]
+    )
+    out = apply_voxel_modifiers(g, ["adjust:brightness=0.1,saturation=1.5"])
+    np.testing.assert_allclose(out.colours[1, :3], [0.6, 0.6, 0.6], atol=1e-6)
+    levels = apply_voxel_modifiers(g, [{"auto_levels": {"low": 0, "high": 100}}])
+    assert levels.colours[0, 0] == pytest.approx(0.0) and levels.colours[2, 0] == pytest.approx(1.0)
+
+
+# -- bias ------------------------------------------------------------------------------------------------
+def test_bias_favours_a_block(atlas):
+    pal = resolve_palette(["minecraft:obsidian", "minecraft:crying_obsidian"], atlas)
+    idx = atlas.index_of(pal.blocks)
+    mid = ((atlas.colours[idx[0]] + atlas.colours[idx[1]]) / 2).astype(np.float32)[None, :]
+    plain = BlockMatcher(atlas, idx, 0.0, 1.0).match(mid, [63])[0]
+    favoured = BlockMatcher(atlas, idx, 0.0, 1.0, bias={"minecraft:crying_obsidian": -0.5}).match(mid, [63])[
+        0
+    ]
+    assert atlas.names[favoured] == "minecraft:crying_obsidian"
+    avoided = BlockMatcher(atlas, idx, 0.0, 1.0, bias={atlas.names[plain]: 0.5}).match(mid, [63])[0]
+    assert avoided != plain
+    g = grid_from([[0, 0, 0]], mid)
+    bg = assign_blocks(g, atlas, pal, AssignSettings(bias={"minecraft:crying_obsidian": -0.5}))
+    assert bg.names_at_positions() == ["minecraft:crying_obsidian"]
+
+
+def test_palette_file_carries_bias(tmp_path, atlas):
+    p = Palette(
+        "mine", ["minecraft:obsidian", "minecraft:crying_obsidian"], bias={"minecraft:obsidian": -0.1}
+    )
+    path = p.save(tmp_path)
+    data = json.loads(path.read_text())
+    assert data["bias"] == {"minecraft:obsidian": -0.1} and data["include"][0] == "minecraft:obsidian"
+    loaded = resolve_palette("mine", atlas, search_dirs=[tmp_path])
+    assert loaded.bias == {"minecraft:obsidian": -0.1} and len(loaded) == 2
+
+
+# -- user config ------------------------------------------------------------------------------------------
+def test_user_config_layering(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOXELFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    assert load_layered() == Config()
+    assert main(["config", "init"]) == 0
+    user = tmp_path / "home" / "config.yaml"
+    assert user.exists() and main(["config", "init"]) == 1  # refuses to overwrite without --force
+    user.write_text("voxelise:\n  size: 123\nexport:\n  install_dir: /tmp/schem\npalettes_dir: ~/pals\n")
+    (tmp_path / "voxelforge.yaml").write_text("voxelise:\n  algorithm: bvh_ray\n")
+    cfg = load_layered()
+    assert (
+        cfg.voxelise.size == 123
+        and cfg.voxelise.algorithm == "bvh_ray"
+        and cfg.export.install_dir == "/tmp/schem"
+    )
+    assert palette_search_dirs(cfg)[0].name == "pals"
+    explicit = tmp_path / "proj.yaml"
+    explicit.write_text("voxelise:\n  size: 7\n")
+    assert load_layered(explicit).voxelise.size == 7
+    assert merge({"a": {"b": 1, "c": 2}}, {"a": {"b": 3}, "d": None}) == {"a": {"b": 3, "c": 2}}
+    assert main(["convert", "x.obj", "--dump-config"]) == 0  # layered defaults flow into the CLI
+
+
+# -- studio ----------------------------------------------------------------------------------------------
+def _cube_obj(tmp_path):
+    faces = [[str(i + 1) for i in tri] for tri in CUBE_TRIS.tolist()]
+    return write_obj(tmp_path / "cube.obj", CUBE_VERTS.tolist(), faces)
+
+
+def _wait(session, timeout=20.0):
+    import time
+
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if not session.busy and session.pending is None and (session.version > 0 or session.error):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(session.message)
+
+
+def test_settings_roundtrip_to_config():
+    base = Config()
+    s = settings_to_config(
+        {**DEFAULT_SETTINGS,
+         "rotate": [0, 90, 0], "size": 33, "quantise": 16, "kmeans": 8, "hollow": True, "brightness": 0.1,
+         "palette": {"name": "wool", "blocks": ["minecraft:red_wool"], "bias": {"minecraft:red_wool": -0.1}}},
+        base,
+    )  # fmt: skip
+    assert s.preprocess == [{"rotate": [0.0, 90.0, 0.0]}] and s.voxelise.size == 33
+    names = [next(iter(m)) for m in s.voxel_modifiers]
+    assert names == ["adjust", "quantise", "dither", "kmeans", "hollow_fill"]
+    assert s.assign.palette["include"] == ["minecraft:red_wool"] and s.assign.bias == {
+        "minecraft:red_wool": -0.1
+    }
+
+
+def test_studio_session_and_http(tmp_path, monkeypatch):
+    monkeypatch.setenv("VOXELFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+    obj = _cube_obj(tmp_path)
+    base = Config()
+    base.voxelise.size = 5
+    base.voxelise.multisample = False
+    base.assign.palette = "wool"
+    session = StudioSession(obj, base)
+    _wait(session)
+    assert session.error is None and session.version == 1
+    assert session.blocks is not None and session.blocks.count == 5**3 - 3**3
+    assert session.settings["palette"]["blocks"] and all(
+        b.endswith("_wool") for b in session.settings["palette"]["blocks"]
+    )
+    v1 = session.version
+    session.update(
+        {
+            "palette": {"name": "two", "blocks": ["minecraft:obsidian", "minecraft:white_wool"], "bias": {}},
+            "smoothness": 0.0,
+        }
+    )
+    _wait(session)
+    assert session.version > v1 and set(session.blocks.names_at_positions()) <= {
+        "minecraft:obsidian",
+        "minecraft:white_wool",
+    }
+    before = len(session._voxel_cache)
+    session.update({"size": 7})
+    _wait(session)
+    assert session.blocks.dims.tolist() == [7, 7, 7] and len(session._voxel_cache) == before + 1
+    with pytest.raises(ValueError):
+        session.update({"bogus": 1})
+    saved = session.save_palette("studio-test", ["minecraft:obsidian", "nope"], {"minecraft:obsidian": -0.2})
+    assert saved.exists() and session.load_palette("studio-test") == {
+        "name": "studio-test", "blocks": ["minecraft:obsidian"], "bias": {"minecraft:obsidian": -0.2}
+    }  # fmt: skip
+    assert "studio-test" in session.state()["presets"]
+
+    server = make_server(session, port=0)
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{port}"
+        page = urllib.request.urlopen(base_url + "/").read().decode()
+        assert "voxelforge studio" in page
+        state = json.loads(urllib.request.urlopen(base_url + "/api/state").read())
+        assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and len(state["atlas"]) == 352
+        blocks = json.loads(urllib.request.urlopen(base_url + "/api/blocks").read())
+        assert blocks["count"] == session.blocks.count and len(blocks["palette"]) >= 2
+        assert urllib.request.urlopen(base_url + "/api/sheet.png").status == 200
+        req = urllib.request.Request(
+            base_url + "/api/settings", data=json.dumps({"size": 5}).encode(), method="POST"
+        )
+        assert json.loads(urllib.request.urlopen(req).read()) == {"ok": True}
+        _wait(session)
+        assert session.blocks.dims.tolist() == [5, 5, 5]
+        req = urllib.request.Request(
+            base_url + "/api/export",
+            data=json.dumps(
+                {
+                    "name": "cube_export",
+                    "formats": ["litematic", "schem"],
+                    "install": False,
+                    "out_dir": str(tmp_path / "out"),
+                }
+            ).encode(),
+            method="POST",
+        )
+        result = json.loads(urllib.request.urlopen(req).read())
+        folder = tmp_path / "out" / "cube_export"
+        assert (folder / "cube_export.litematic").exists() and (folder / "cube_export.schem").exists()
+        assert (folder / "project.yaml").exists() and (folder / "png" / "iso.png").exists()
+        assert result["folder"] == str(folder)
+        # the project file reproduces the run
+        assert (
+            main(
+                [
+                    "convert",
+                    "--config",
+                    str(folder / "project.yaml"),
+                    "-o",
+                    str(tmp_path / "out" / "again"),
+                    "-q",
+                ]
+            )
+            == 0
+        )
+        assert (tmp_path / "out" / "again" / "again.litematic").exists()
+    finally:
+        server.shutdown()
+        server.server_close()

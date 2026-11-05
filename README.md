@@ -9,6 +9,8 @@ Status: **phases 1–3 complete** — see `PROGRESS.md` for the gate reports and
 documented deviations from ObjToSchematic v1.
 
 **New here? Read `USAGE.md`** — a one-page guide to the workflow and every flag.
+For interactive tuning run `voxelforge studio MODEL`: a local page with live sliders, a palette
+editor with per-block bias, and one-click export of a reproducible `project.yaml`.
 
 ## Install
 

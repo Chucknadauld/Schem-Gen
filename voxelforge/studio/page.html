@@ -1,0 +1,214 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>voxelforge studio</title>
+<style>
+html,body{margin:0;height:100%;background:#1c1c1c;color:#ddd;font:13px/1.35 system-ui}
+#view{position:fixed;left:0;top:0;right:360px;bottom:0}
+#panel{position:fixed;right:0;top:0;bottom:0;width:360px;overflow:auto;background:#262626;border-left:1px solid #333;padding:10px 12px;box-sizing:border-box}
+h3{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab}
+.row{display:flex;align-items:center;gap:8px;margin:4px 0}
+.row label{flex:0 0 98px;color:#bbb}
+.row input[type=range]{flex:1}
+.row input[type=number],.row select,.row input[type=text]{width:72px;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:2px 4px}
+.row select{width:auto;max-width:160px}
+.val{width:44px;text-align:right;color:#8cf;font-variant-numeric:tabular-nums}
+button{background:#3a6ea5;color:#fff;border:0;border-radius:4px;padding:5px 10px;cursor:pointer}
+button.sec{background:#444}
+#status{position:fixed;left:12px;top:10px;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:6px;font-variant-numeric:tabular-nums}
+#status .busy{color:#fc6}
+#status .err{color:#f66}
+#grid{display:flex;flex-wrap:wrap;gap:3px;max-height:260px;overflow:auto;border:1px solid #333;padding:4px;background:#1a1a1a}
+.sw{width:32px;height:32px;border:2px solid #333;border-radius:3px;cursor:pointer;background-image:url(/api/sheet.png);background-size:1920px 1920px;image-rendering:pixelated;position:relative;opacity:.35}
+.sw.on{opacity:1;border-color:#8cf}
+.sw.focus{outline:2px solid #fc6}
+.sw .b{position:absolute;right:0;bottom:0;background:rgba(0,0,0,.7);font-size:9px;padding:0 2px;color:#fc6}
+#report{font-family:ui-monospace,Menlo,monospace;font-size:11px;white-space:pre;max-height:220px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333}
+#yaml{font-family:ui-monospace,Menlo,monospace;font-size:10px;white-space:pre;max-height:200px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333;color:#9c9}
+details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
+.hint{color:#888;font-size:11px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head>
+<body>
+<div id="view"></div>
+<div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span></div>
+<div id="panel">
+<h3>Model</h3>
+<div class="row"><label>rotate x</label><input type="range" id="rx" min="-180" max="180" step="1" data-k="rotate" data-i="0"><span class="val" id="rx_v">0</span></div>
+<div class="row"><label>rotate y</label><input type="range" id="ry" min="-180" max="180" step="1" data-k="rotate" data-i="1"><span class="val" id="ry_v">0</span></div>
+<div class="row"><label>rotate z</label><input type="range" id="rz" min="-180" max="180" step="1" data-k="rotate" data-i="2"><span class="val" id="rz_v">0</span></div>
+<div class="row"><label>size</label><input type="number" id="size" min="3" max="2000" step="1" data-k="size"><label style="flex:0 0 auto">axis</label><select id="axis" data-k="axis"><option>x</option><option>y</option><option>z</option></select></div>
+<div class="row"><label>algorithm</label><select id="algorithm" data-k="algorithm"><option>ray</option><option>bvh_ray</option><option>ncrb</option><option>bvh_ray_thickness</option><option>solid</option></select></div>
+<div class="row"><label>mirror</label><select id="mirror" data-k="mirror"><option value="">none</option><option>x</option><option>y</option><option>z</option></select></div>
+<div class="row"><label><input type="checkbox" id="swap_yz" data-k="swap_yz"> swap Y/Z</label><label><input type="checkbox" id="hollow" data-k="hollow"> hollow</label><label><input type="checkbox" id="fill_interior" data-k="fill_interior"> fill inside</label></div>
+<div class="hint">rotation, size, axis, algorithm and mirror re-voxelise (a few seconds); everything else is near-instant</div>
+
+<h3>Colour</h3>
+<div class="row"><label>brightness</label><input type="range" id="brightness" min="-0.5" max="0.5" step="0.01" data-k="brightness"><span class="val" id="brightness_v"></span></div>
+<div class="row"><label>contrast</label><input type="range" id="contrast" min="0.2" max="2.5" step="0.01" data-k="contrast"><span class="val" id="contrast_v"></span></div>
+<div class="row"><label>saturation</label><input type="range" id="saturation" min="0" max="2.5" step="0.01" data-k="saturation"><span class="val" id="saturation_v"></span></div>
+<div class="row"><label>gamma</label><input type="range" id="gamma" min="0.3" max="3" step="0.01" data-k="gamma"><span class="val" id="gamma_v"></span></div>
+<div class="row"><label><input type="checkbox" id="auto_levels" data-k="auto_levels"> auto levels</label></div>
+<div class="row"><label>quantise</label><input type="range" id="quantise" min="0" max="64" step="1" data-k="quantise"><span class="val" id="quantise_v"></span></div>
+<div class="row"><label>dither</label><select id="dither_mode" data-k="dither_mode"><option>ordered</option><option>random</option><option>off</option></select><input type="range" id="dither_magnitude" min="0" max="64" step="1" data-k="dither_magnitude"><span class="val" id="dither_magnitude_v"></span></div>
+<div class="row"><label>k-means</label><input type="range" id="kmeans" min="0" max="64" step="1" data-k="kmeans"><span class="val" id="kmeans_v"></span><span class="hint">0 = off</span></div>
+
+<h3>Blocks</h3>
+<div class="row"><label>smoothness</label><input type="range" id="smoothness" min="0" max="2" step="0.01" data-k="smoothness"><span class="val" id="smoothness_v"></span></div>
+<div class="row"><label>fallable</label><select id="fallable" data-k="fallable"><option>replace_falling</option><option>replace_fallable</option><option>do_nothing</option></select>
+<select id="colour_space" data-k="colour_space"><option>rgb</option><option>lab</option></select></div>
+<div class="row"><label><input type="checkbox" id="contextual" data-k="contextual"> contextual</label><label><input type="checkbox" id="lighting" data-k="lighting"> lighting</label><input type="number" id="light_threshold" min="0" max="14" data-k="light_threshold" style="width:48px"></div>
+
+<h3>Palette</h3>
+<div class="row"><label>preset</label><select id="preset"></select><button class="sec" id="loadPreset">load</button></div>
+<div class="row"><input type="text" id="search" placeholder="search blocks…" style="flex:1;width:auto"><button class="sec" id="selAll">all</button><button class="sec" id="selNone">none</button><button class="sec" id="selInv">invert</button></div>
+<div id="grid"></div>
+<div class="row"><span id="palcount" class="hint"></span></div>
+<div class="row"><label id="biasName">bias</label><input type="range" id="bias" min="-0.3" max="0.3" step="0.005" disabled><span class="val" id="bias_v">0</span></div>
+<div class="hint">click a swatch to toggle it, click again to focus it for the bias slider (negative = used more)</div>
+<div class="row"><input type="text" id="paste" placeholder="paste block names (space/comma separated)" style="flex:1;width:auto"><button class="sec" id="pasteBtn">use</button></div>
+<div class="row"><input type="text" id="palName" placeholder="palette name" style="flex:1;width:auto"><button id="savePal">save palette</button></div>
+<div id="palMsg" class="hint"></div>
+
+<h3>Blocks needed</h3>
+<div id="report"></div>
+
+<h3>Export</h3>
+<div class="row"><label>name</label><input type="text" id="expName" style="flex:1;width:auto"></div>
+<div class="row"><label>formats</label><label><input type="checkbox" class="fmt" value="litematic" checked> litematic</label><label><input type="checkbox" class="fmt" value="schem"> schem</label><label><input type="checkbox" class="fmt" value="mcfunction"> mcfunction</label></div>
+<div class="row"><label><input type="checkbox" id="install"> install into Minecraft</label><button id="export">Export full run</button></div>
+<div id="expMsg" class="hint"></div>
+<details><summary>Settings as YAML (project.yaml)</summary><div id="yaml"></div></details>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let state = null, version = -1, atlasList = [], selected = new Set(), bias = {}, focus = null, palName = 'all';
+let suppress = false;
+
+// --- three.js view ---------------------------------------------------------------------------
+const view = $('view');
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1c1c1c);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+view.appendChild(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 20000);
+const controls = new OrbitControls(camera, renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); scene.add(sun);
+const geo = new THREE.BoxGeometry(1,1,1); const mat = new THREE.MeshLambertMaterial();
+let mesh = null, fitted = false;
+function resize(){ const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+(function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+
+function showBlocks(d){
+  if (mesh) { scene.remove(mesh); mesh.dispose(); }
+  const n = d.count; const pos = new Int32Array(b64(d.pos).buffer); const idx = new Uint16Array(b64(d.idx).buffer); const col = b64(d.colours);
+  mesh = new THREE.InstancedMesh(geo, mat, Math.max(n,1)); const m = new THREE.Matrix4(); const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    m.setPosition(pos[3*i]+.5, pos[3*i+1]+.5, pos[3*i+2]+.5); mesh.setMatrixAt(i, m);
+    const p = idx[i]; c.setRGB(col[3*p]/255, col[3*p+1]/255, col[3*p+2]/255); mesh.setColorAt(i, c);
+  }
+  mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  scene.add(mesh);
+  const [dx, dy, dz] = d.dims; const centre = new THREE.Vector3(dx/2, dy/2, dz/2);
+  sun.position.set(dx, dy*2, dz*0.5);
+  if (!fitted) { camera.position.set(dx*1.3 + 10, dy*1.0 + 10, dz*1.3 + 10); controls.target.copy(centre); fitted = true; }
+}
+
+// --- controls ---------------------------------------------------------------------------------
+const fmt = v => (Math.abs(v) >= 10 || Number.isInteger(v)) ? String(v) : (+v).toFixed(2);
+function setControls(s){
+  suppress = true;
+  for (const el of document.querySelectorAll('[data-k]')) {
+    const k = el.dataset.k; let v = s[k];
+    if (k === 'rotate') v = s.rotate[+el.dataset.i];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+    const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+  }
+  suppress = false;
+}
+let timer = null, queue = {};
+function send(patch){ Object.assign(queue, patch); clearTimeout(timer); timer = setTimeout(async () => {
+  const body = queue; queue = {}; await fetch('/api/settings', {method:'POST', body: JSON.stringify(body)}); }, 180); }
+for (const el of document.querySelectorAll('[data-k]')) {
+  el.addEventListener('input', () => {
+    if (suppress) return;
+    const k = el.dataset.k; const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    if (k === 'rotate') { const r = [+$('rx').value, +$('ry').value, +$('rz').value]; send({rotate: r}); return; }
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.type === 'range' || el.type === 'number') v = +v;
+    send({[k]: v});
+  });
+}
+
+// --- palette ----------------------------------------------------------------------------------
+function buildGrid(){
+  const g = $('grid'); g.innerHTML = '';
+  for (const b of atlasList) {
+    const d = document.createElement('div'); d.className = 'sw'; d.title = b.name; d.dataset.name = b.name;
+    d.style.backgroundPosition = `-${(3*b.col+1)*32}px -${(3*b.row+1)*32}px`;
+    d.innerHTML = '<span class="b"></span>';
+    d.onclick = () => { const n = b.name;
+      if (selected.has(n) && focus !== n) { focus = n; } else if (selected.has(n)) { selected.delete(n); focus = null; } else { selected.add(n); focus = n; }
+      renderGrid(); pushPalette(); };
+    g.appendChild(d);
+  }
+}
+function renderGrid(){
+  const q = $('search').value.toLowerCase();
+  for (const d of $('grid').children) {
+    const n = d.dataset.name; d.classList.toggle('on', selected.has(n)); d.classList.toggle('focus', focus === n);
+    d.style.display = n.includes(q) ? '' : 'none';
+    d.querySelector('.b').textContent = bias[n] ? (+bias[n]).toFixed(2) : '';
+  }
+  $('palcount').textContent = `${selected.size} blocks selected`;
+  $('bias').disabled = !focus; $('biasName').textContent = focus ? focus.replace('minecraft:', '') : 'bias';
+  $('bias').value = focus ? (bias[focus] || 0) : 0; $('bias_v').textContent = (+$('bias').value).toFixed(3);
+}
+function pushPalette(){ send({palette: {name: palName, blocks: [...selected], bias}}); }
+$('search').oninput = renderGrid;
+$('selAll').onclick = () => { for (const d of $('grid').children) if (d.style.display !== 'none') selected.add(d.dataset.name); renderGrid(); pushPalette(); };
+$('selNone').onclick = () => { for (const d of $('grid').children) if (d.style.display !== 'none') selected.delete(d.dataset.name); renderGrid(); pushPalette(); };
+$('selInv').onclick = () => { for (const d of $('grid').children) if (d.style.display !== 'none') { const n = d.dataset.name; selected.has(n) ? selected.delete(n) : selected.add(n); } renderGrid(); pushPalette(); };
+$('bias').oninput = () => { if (!focus) return; bias[focus] = +$('bias').value; if (!bias[focus]) delete bias[focus]; renderGrid(); pushPalette(); };
+$('loadPreset').onclick = async () => { const name = $('preset').value; const p = await (await fetch('/api/palette/load?name=' + encodeURIComponent(name))).json();
+  if (p.error) { $('palMsg').textContent = p.error; return; } selected = new Set(p.blocks); bias = p.bias || {}; palName = name; focus = null; renderGrid(); pushPalette(); };
+$('pasteBtn').onclick = () => { const names = $('paste').value.split(/[\s,]+/).filter(Boolean).map(n => n.includes(':') ? n : 'minecraft:' + n);
+  const known = new Set(atlasList.map(b => b.name)); selected = new Set(names.filter(n => known.has(n))); renderGrid(); pushPalette(); };
+$('savePal').onclick = async () => { const name = $('palName').value.trim(); if (!name) { $('palMsg').textContent = 'give the palette a name'; return; }
+  const r = await (await fetch('/api/palette/save', {method:'POST', body: JSON.stringify({name, blocks: [...selected], bias})})).json();
+  $('palMsg').textContent = r.error || ('saved ' + r.path + ' — use it with --palette ' + name); palName = name; refreshPresets = true; };
+let refreshPresets = true;
+
+// --- export -----------------------------------------------------------------------------------
+$('export').onclick = async () => { $('expMsg').textContent = 'exporting full run…';
+  const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
+  const r = await (await fetch('/api/export', {method:'POST', body: JSON.stringify({name: $('expName').value.trim() || undefined, formats, install: $('install').checked})})).json();
+  $('expMsg').textContent = r.error || (`done → ${r.folder}` + (r.installed.length ? ` (installed: ${r.installed.join(', ')})` : '') + `\nreproduce with: voxelforge convert --config ${r.project}`); };
+
+// --- polling ----------------------------------------------------------------------------------
+async function poll(){
+  try {
+    const s = await (await fetch('/api/state')).json(); state = s;
+    $('model').textContent = s.model; $('msg').textContent = s.error || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
+    $('msg').className = s.error ? 'err' : (s.busy ? 'busy' : '');
+    if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
+    if (!atlasList.length) { atlasList = s.atlas; buildGrid(); if (!$('expName').value) $('expName').value = s.model.replace(/\.[^.]+$/, ''); }
+    if (refreshPresets) { $('preset').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); refreshPresets = false;
+      if (s.settings.palette.name) $('preset').value = s.settings.palette.name; }
+    if (s.version !== version) {
+      version = s.version; setControls(s.settings);
+      selected = new Set(s.settings.palette.blocks); bias = s.settings.palette.bias || {}; palName = s.settings.palette.name || palName; renderGrid();
+      $('report').textContent = s.report.map(r => r.name.slice(0, 22).padEnd(23) + r.text + '  = ' + r.count.toLocaleString()).join('\n');
+      $('yaml').textContent = s.yaml;
+      showBlocks(await (await fetch('/api/blocks')).json());
+    }
+  } catch (e) { $('msg').textContent = 'server gone? ' + e; $('msg').className = 'err'; }
+  setTimeout(poll, state && state.busy ? 250 : 700);
+}
+poll();
+</script></body></html>

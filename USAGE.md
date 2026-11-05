@@ -21,6 +21,28 @@ run produces goes into **one folder, `out/NAME/`**:
 `.nbt`, `.mcfunction`, `.zip`, `.glb`, `.json`) picks the format too; give `-o` several times for several
 formats. Without `-o` the folder is named after the model.
 
+## Studio — tweak live, then export
+
+```sh
+uv run voxelforge studio MODEL --size 250 --palette survival-cheap
+```
+
+Opens a page in your browser with the full-size build in 3D (drag to orbit, wheel to zoom) and
+controls that re-match the blocks as you move them: rotation, size, mirror, hollow; brightness,
+contrast, saturation, gamma, auto levels, quantise, dither, k-means; smoothness, lighting; and a
+palette editor (texture swatches, search, all/none/invert, paste a list of blocks you have, a
+per-block **bias** slider that makes the matcher use a block more or less, and **save palette**,
+which makes it a name you can use with `--palette`). The "Blocks needed" panel updates live.
+**Export full run** writes the normal run folder plus `project.yaml`; re-create the exact result
+later with `voxelforge convert --config out/NAME/project.yaml`.
+
+## Your settings file
+
+`voxelforge config init` writes `~/.voxelforge/config.yaml` with commented examples. Put your
+Minecraft schematics folder, default size, palette or anything else there; flags still win.
+`voxelforge config show` prints what is in effect. A `voxelforge.yaml` in the current folder
+layers on top for a project. Saved palettes live in `~/.voxelforge/palettes/`.
+
 ## Typical workflow
 
 1. **Look first**: `--render all --report` and open `viewer.html` or `png/iso.png`. Too tall/wide? change `--size`.
@@ -51,6 +73,7 @@ formats. Without `-o` the folder is named after the model.
 - `--include GLOB` / `--exclude GLOB` — tweak a palette (`--exclude "*_terracotta"`), repeatable.
 - `--palette-from-counts report.json` — palette = the blocks a previous build used.
 - `--smoothness 0..2` — higher prefers flat-looking blocks (concrete, wool) over noisy ones (default 0.2).
+- Per-block bias lives in palette files (`"bias": {"minecraft:obsidian": -0.1}`, negative = use it more); set it in the studio.
 - `--fallable replace_falling|replace_fallable|do_nothing` — what to do with sand/gravel (default: replace ones that would fall).
 - `--no-contextual` — match on the block's average colour instead of its visible faces.
 - `--colour-space rgb|lab` — distance metric for matching.
@@ -59,7 +82,7 @@ formats. Without `-o` the folder is named after the model.
 
 **Modifiers** (repeatable, run in order; `name:key=value,key=value`)
 - `--vmod` on voxel colours, before matching: `quantise:factor=32` (default), `dither:mode=ordered,magnitude=32` (default),
-  `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`, `palette_snap:file=colours.txt`,
+  `adjust:brightness=0.1,contrast=1.2,saturation=1.3,gamma=1`, `auto_levels`, `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`, `palette_snap:file=colours.txt`,
   `remap:from=#ff0000,to=#0000ff,influence=40`, `hollow_fill:mode=hollow|fill`, `downsample:factor=2`,
   `crop:min=0,0,0,max=50,50,50`, `translate:offset=0,10,0`, `mirror:axis=x`, `rotate90:axis=y,times=1`, `script:path=f.py`.
   `--no-default-vmods` drops the default quantise+dither.

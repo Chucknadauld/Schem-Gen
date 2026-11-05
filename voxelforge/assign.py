@@ -40,6 +40,7 @@ class AssignSettings:
     light_threshold: int = 1
     colour_space: str = "rgb"
     alpha_bias: float = ALPHA_BIAS
+    bias: dict[str, float] | None = None  # block name → added to its error (negative = favour it)
 
 
 def face_visibility(grid: VoxelGrid) -> U8:
@@ -63,6 +64,7 @@ class BlockMatcher:
         smoothness: float,
         alpha_bias: float,
         colour_space: str = "rgb",
+        bias: dict[str, float] | None = None,
     ) -> None:
         self.atlas = atlas
         self.blocks = np.asarray(block_indices, dtype=np.int64)
@@ -74,6 +76,9 @@ class BlockMatcher:
         self.alpha_bias = float(alpha_bias)
         self.colour_space = colour_space
         self._ctx: dict[int, tuple[F32, F32]] = {}
+        self.bias = np.zeros(len(self.blocks), dtype=np.float64)
+        for i, b in enumerate(self.blocks):
+            self.bias[i] = float((bias or {}).get(atlas.names[int(b)], 0.0))
 
     def _space(self, rgba: AnyArray) -> AnyArray:
         """Colours in the matching space: RGB as-is, or CIELAB/100 (alpha kept as 4th channel)."""
@@ -105,7 +110,7 @@ class BlockMatcher:
                 r = rows[start : start + MATCH_CHUNK]
                 diff = cols[r][:, None, :] - ctx_col64[None, :, :]  # (u,P,4)
                 dist = (diff[..., :3] ** 2).sum(axis=-1) + self.alpha_bias * diff[..., 3] ** 2
-                err = (1.0 - s) * dist + std_term
+                err = (1.0 - s) * dist + std_term + self.bias[None, :]
                 out[r] = self.blocks[np.argmin(err, axis=1)]
         return out
 
@@ -132,6 +137,8 @@ def assign_blocks(
     warnings: list[str] = []
     if settings.fallable not in ("replace_falling", "replace_fallable", "do_nothing"):
         raise ValueError("fallable must be replace_falling, replace_fallable or do_nothing")
+    bias = dict(palette.bias)
+    bias.update(settings.bias or {})
     pal_idx = np.asarray(atlas.index_of(palette.blocks), dtype=np.int64)
     n = grid.count
     if n == 0:
@@ -148,7 +155,9 @@ def assign_blocks(
     if first_pool.size == 0:
         warnings.append("palette has only fallable blocks; 'replace_fallable' cannot replace them")
         first_pool = pal_idx
-    matcher = BlockMatcher(atlas, first_pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
+    matcher = BlockMatcher(
+        atlas, first_pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
+    )
     chosen = matcher.match_memo(grid.colours, fv)
 
     # -- falling blocks ---------------------------------------------------------------
@@ -159,7 +168,9 @@ def assign_blocks(
         if pool.size == 0:
             warnings.append("palette has only fallable blocks; cannot replace falling blocks")
         else:
-            m2 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
+            m2 = BlockMatcher(
+                atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
+            )
             chosen[falling] = m2.match_memo(grid.colours[falling], fv[falling])
     elif settings.fallable == "do_nothing" and falling.any():
         warnings.append(f"{int(falling.sum()):,} blocks will fall")
@@ -172,7 +183,9 @@ def assign_blocks(
         redo = grass_rows[covered]
         pool = pal_idx[~is_grass[pal_idx]]
         if redo.size and pool.size:
-            m3 = BlockMatcher(atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space)
+            m3 = BlockMatcher(
+                atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
+            )
             chosen[redo] = m3.match_memo(grid.colours[redo], fv[redo])
 
     # -- pack into a BlockGrid; palette in order of first use ---------------------------------

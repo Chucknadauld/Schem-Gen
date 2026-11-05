@@ -31,6 +31,7 @@ class Palette:
     name: str
     blocks: list[str]  # ordered, unique, namespaced
     warnings: list[str] = field(default_factory=list)
+    bias: dict[str, float] = field(default_factory=dict)  # block → error offset, negative favours the block
 
     def __len__(self) -> int:
         return len(self.blocks)
@@ -39,7 +40,16 @@ class Palette:
         return namespace_block(name) in self.blocks
 
     def to_json(self) -> dict[str, Any]:
-        return {"version": 1, "name": self.name, "include": list(self.blocks)}
+        d: dict[str, Any] = {"version": 1, "name": self.name, "include": list(self.blocks)}
+        if self.bias:
+            d["bias"] = {k: float(v) for k, v in self.bias.items()}
+        return d
+
+    def save(self, directory: str | Path) -> Path:
+        p = Path(directory).expanduser() / f"{self.name}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(self.to_json(), indent=1) + "\n")
+        return p
 
 
 def presets_dir() -> Path:
@@ -147,7 +157,7 @@ def resolve_palette(
     warnings: list[str] = []
     universe = atlas.names
     if isinstance(spec, Palette):
-        definition: dict[str, Any] = {"name": spec.name, "include": spec.blocks}
+        definition: dict[str, Any] = {"name": spec.name, "include": spec.blocks, "bias": spec.bias}
     elif isinstance(spec, dict):
         definition = dict(spec)
         definition.setdefault("name", "inline")
@@ -168,7 +178,8 @@ def resolve_palette(
     pname = str(definition.get("name", "palette"))
     if not names:
         raise ValueError(f"palette {pname!r} is empty after resolving against atlas {atlas.name!r}")
-    return Palette(pname, names, warnings)
+    bias = {namespace_block(str(k)): float(v) for k, v in (definition.get("bias") or {}).items()}
+    return Palette(pname, names, warnings, {k: v for k, v in bias.items() if k in names})
 
 
 def palette_from_counts(report: dict[str, Any] | str | Path, name: str = "from-counts") -> Palette:

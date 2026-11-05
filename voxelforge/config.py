@@ -49,6 +49,7 @@ class AssignConfig:
     lighting: bool = False
     light_threshold: int = 1
     colour_space: str = "rgb"
+    bias: dict[str, float] = field(default_factory=dict)  # block → error offset (negative = favour)
 
 
 @dataclass
@@ -86,6 +87,12 @@ class RenderConfig:
 
 
 @dataclass
+class StudioConfig:
+    port: int = 8766
+    open_browser: bool = True
+
+
+@dataclass
 class Config:
     input: str | None = None
     materials: dict[str, Any] = field(default_factory=dict)
@@ -101,6 +108,8 @@ class Config:
     report_path: str | None = None
     seed: int = 0
     cache: bool = False
+    palettes_dir: str | None = None  # user palettes (also searched by --palette NAME)
+    studio: StudioConfig = field(default_factory=StudioConfig)
     base_dir: str | None = None  # directory config-relative paths resolve against
 
     # -- serialisation ---------------------------------------------------------------------
@@ -161,6 +170,7 @@ def _nested_dataclass(ftype: Any) -> type[Any] | None:
         "AssignConfig": AssignConfig,
         "ExportConfig": ExportConfig,
         "RenderConfig": RenderConfig,
+        "StudioConfig": StudioConfig,
     }
     if isinstance(ftype, str):
         return mapping.get(ftype)
