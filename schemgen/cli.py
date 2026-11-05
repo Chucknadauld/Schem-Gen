@@ -39,8 +39,12 @@ def _add_import_args(p: argparse.ArgumentParser) -> None:
 
 def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("voxelise")
-    g.add_argument("--axis", choices=["x", "y", "z"], help="constraint axis (default y)")
-    g.add_argument("--size", type=int, help="voxels along the constraint axis (default 80)")
+    g.add_argument(
+        "--axis",
+        choices=["x", "y", "z", "longest"],
+        help="axis that --size applies to (default y; longest = the model's longest side)",
+    )
+    g.add_argument("--size", type=int, help="blocks along the constraint axis (default 80)")
     g.add_argument("--size-xyz", type=int, nargs=3, metavar=("W", "H", "D"), help="non-uniform fit")
     g.add_argument("--voxel-size", type=float, help="world units per block (alternative to --size)")
     g.add_argument("--algorithm", choices=ALGORITHMS, help="voxeliser (default ray)")

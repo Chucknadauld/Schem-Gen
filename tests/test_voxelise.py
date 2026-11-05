@@ -7,7 +7,7 @@ import trimesh
 from schemgen.mesh import Mesh, SolidMaterial, TexturedMaterial, Transparency
 from schemgen.voxelise import VoxeliseSettings, fit_mesh, lattice_hits, sample_texture, voxelise
 from schemgen.voxelise.fill import fill_interior, hollow, interior_mask
-from tests.conftest import solid_mesh
+from tests.conftest import CUBE_TRIS, CUBE_VERTS, solid_mesh
 
 
 def test_fit_mesh_scale_and_parity(cube_mesh):
@@ -171,3 +171,25 @@ def test_lattice_hits_edges_and_parallel():
 def test_unknown_algorithm(cube_mesh):
     with pytest.raises(ValueError, match="Unknown voxeliser"):
         voxelise(cube_mesh, VoxeliseSettings(algorithm="magic"))
+
+
+def test_longest_axis_fits_the_longest_side():
+    from schemgen.mesh import resolve_axis
+
+    assert resolve_axis("longest", [4.0, 2.0, 1.0]) == "x"
+    assert resolve_axis("longest", [1.0, 1.0, 3.0]) == "z"
+    assert resolve_axis("longest", [2.0, 2.0, 2.0]) == "y"  # ties keep the usual height axis
+    assert resolve_axis("z", [9.0, 1.0, 1.0]) == "z"
+    with pytest.raises(ValueError):
+        resolve_axis("w", [1, 1, 1])
+    # a box lying on its side (long in x, then z): its longest side gets `size` blocks
+    for verts, axis in (
+        (CUBE_VERTS * [4, 1, 2], 0),
+        (CUBE_VERTS * [1, 2, 5], 2),
+        (CUBE_VERTS * [1, 3, 1], 1),
+    ):
+        mesh = solid_mesh(verts, CUBE_TRIS)
+        grid = voxelise(
+            mesh, VoxeliseSettings(algorithm="ray", constraint_axis="longest", size=20, multisample=False)
+        )
+        assert grid.dims[axis] == 20 and max(grid.dims) == 20

@@ -68,7 +68,8 @@ layers on top for a project. Saved palettes live in `~/.schemgen/palettes/`.
 ## Flags
 
 **Size and shape**
-- `--size N` — blocks along the constraint axis (default 80). `--axis x|y|z` picks the axis (default y = height).
+- `--size N` — blocks along the constraint axis (default 80). `--axis x|y|z|longest` picks the axis (default y = height);
+  `longest` fits the model's longest side to N, so models lying on their side come out the same overall size.
 - `--size-xyz W H D` — fit to an exact box instead. `--voxel-size U` — world units per block instead.
 - `--pre OP` — mesh ops before voxelising, repeatable: `swap_yz`, `rotate=rx,ry,rz`, `scale=2`, `mirror=x`,
   `center`, `drop_to_floor`, `decimate=target_tris=200000`, `script=file.py`.

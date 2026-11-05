@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 
-from ..mesh import Mesh
+from ..mesh import Mesh, resolve_axis
 from ..voxelgrid import VoxelGrid
 from .base import VoxeliseSettings, fit_mesh, lattice_hits, sample_colours, sample_texture
 from .bvh_ray import voxelise_bvh_ray
@@ -36,6 +37,8 @@ def voxelise(mesh: Mesh, settings: VoxeliseSettings) -> VoxelGrid:
         ) from None
     if settings.overlap_rule not in ("average", "first"):
         raise ValueError("overlap_rule must be 'average' or 'first'")
+    if settings.constraint_axis == "longest":  # fit the longest side to `size` (sideways models)
+        settings = replace(settings, constraint_axis=resolve_axis("longest", mesh.dims()))
     rng = np.random.default_rng(settings.seed)
     grid = fn(mesh, settings, rng)
     if settings.fill_interior and settings.algorithm != "solid":

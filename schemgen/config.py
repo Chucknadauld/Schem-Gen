@@ -27,7 +27,7 @@ DEFAULT_VOXEL_MODIFIERS: list[Any] = [
 
 @dataclass
 class VoxeliseConfig:
-    constraint_axis: str = "y"
+    constraint_axis: str = "y"  # x | y | z | longest (whichever side of the model is longest)
     size: int = 80
     size_xyz: list[int] | None = None
     voxel_size: float | None = None

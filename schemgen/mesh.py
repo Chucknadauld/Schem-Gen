@@ -5,7 +5,7 @@ from __future__ import annotations
 import colorsys
 import hashlib
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -18,6 +18,17 @@ Channel = Literal["r", "g", "b", "a"]
 
 MAGENTA = np.array([1.0, 0.0, 1.0, 1.0], dtype=np.float32)
 AXES = {"x": 0, "y": 1, "z": 2}
+AXIS_CHOICES = ("x", "y", "z", "longest")
+
+
+def resolve_axis(axis: str, dims: Any) -> str:
+    """`longest` → whichever of x/y/z the mesh is longest along (ties prefer y, then x); else `axis`."""
+    if axis != "longest":
+        if axis not in AXES:
+            raise ValueError(f"constraint axis must be one of {AXIS_CHOICES}, got {axis!r}")
+        return axis
+    d = [float(x) for x in dims]
+    return max(("y", "x", "z"), key=lambda a: d[AXES[a]])
 
 
 @dataclass
@@ -141,7 +152,7 @@ class Mesh:
             raise ValueError("Mesh contains NaN or infinite vertex coordinates")
         warnings: list[str] = []
         dims = self.dims()
-        axis = AXES[constraint_axis]
+        axis = AXES[resolve_axis(constraint_axis, dims)]
         if dims[axis] <= 0:
             raise ValueError(
                 f"Mesh is 2-D: zero extent along the constraint axis {constraint_axis!r} "
