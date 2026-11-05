@@ -3,7 +3,7 @@
 ## The one command
 
 ```sh
-uv run voxelforge convert MODEL -o out/NAME --size 250 --palette survival-cheap --render all --report
+uv run voxelforge convert MODEL -o out/NAME --size 250 --palette survival-cheap --render all --report --install
 ```
 
 `MODEL` is a `.obj`, `.stl`, `.glb`/`.gltf`, `.png`/`.jpg` (pixel art) or `.vox`. Everything the
@@ -12,10 +12,9 @@ run produces goes into **one folder, `out/NAME/`**:
 | file | what it is |
 |---|---|
 | `NAME.litematic` | the schematic. Copy to `~/Library/Application Support/minecraft/schematics/` and load it with Litematica (or `//schem load` in FAWE). |
-| `iso.png`, `top.png`, `north/south/east/west.png` | previews (`--render all`). Look at these before you place anything. |
-| `slices/y000.png …` | one gridded picture per layer for building by hand (`--slices`, `--ghost` adds the layer below faintly). |
-| `report.json` | the block list (what the table at the end of the run shows): counts, stacks, shulker boxes. |
-| `viewer.html` | 3D viewer for a browser (`voxelforge view out/NAME/NAME.litematic`). |
+| `png/iso.png`, `png/top.png`, `png/north …west.png` | previews (`--render all`). Look at these before you place anything. |
+| `viewer.html` | always written: open it in a browser and fly around the build (orbit, zoom, layer slider). |
+| `report.txt` | what to gather: full shulkers, full stacks, loose blocks per block type, then the total (`--report`). `report.json` is the same data for the tool. |
 | `cache_voxels.npz`, `cache_blocks.npz` | intermediates kept by `--cache`; delete freely. |
 
 `-o out/NAME` picks the folder and file name. `-o out/NAME.schem` (or `.litematic`, `.schematic`,
@@ -24,7 +23,7 @@ formats. Without `-o` the folder is named after the model.
 
 ## Typical workflow
 
-1. **Look first**: `--render all --report` and open `iso.png`. Too tall/wide? change `--size`.
+1. **Look first**: `--render all --report` and open `viewer.html` or `png/iso.png`. Too tall/wide? change `--size`.
 2. **Wrong way up?** `--pre swap_yz` for Z-up STLs (Thingiverse). Do not use it for `.glb`. `--pre rotate=0,90,0` turns it.
 3. **Colours off?** The default already uses a fine colour grid (`quantise 32`). Try `--smoothness 0.5` for flatter textures,
    `--vmod kmeans:clusters=16` for fewer colours, or another palette.
@@ -73,13 +72,15 @@ formats. Without `-o` the folder is named after the model.
 - `--region-max 256` — split a huge `.litematic` into regions. `--datapack DIR --namespace NS` — with a `.mcfunction` output.
 - `--gltf-mode blocks|voxels` — textured or vertex-coloured `.glb`.
 - `--render VIEW` (`iso`, `top`, `north`, `south`, `east`, `west`, `all`), `--render-colours block|voxel`, `--scale PX`, `--max-px N`,
-  `--no-ao`, `--slices`, `--ghost`, `--report`, `--cache`.
+  `--no-ao`, `--no-viewer`, `--report`, `--cache`.
+- `--install` — copy the schematic straight into Minecraft's schematics folder (`--install-dir DIR` for another launcher,
+  `--force` to replace a file with the same name).
 - `--config project.yaml` — all of the above as a file; `--dump-config` prints the effective settings in that format.
 
 ## Other commands
 
 ```sh
-voxelforge render  out/NAME/NAME.litematic --view iso --slices   # previews of an existing schematic
+voxelforge render  out/NAME/NAME.litematic --view iso            # previews of an existing schematic
 voxelforge report  out/NAME/NAME.litematic                        # block list of an existing schematic
 voxelforge view    out/NAME/NAME.litematic                        # writes viewer.html next to it
 voxelforge export  out/NAME/NAME.litematic -o out/NAME/NAME.schem # convert between formats

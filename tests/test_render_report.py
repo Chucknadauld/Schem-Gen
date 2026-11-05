@@ -6,7 +6,7 @@ import numpy as np
 
 from voxelforge.blockgrid import BlockGrid
 from voxelforge.render import VIEWS, RenderSettings, face_ao, render_view
-from voxelforge.report import build_report, format_table, write_json
+from voxelforge.report import breakdown, build_report, format_count, format_text, write_json, write_text
 
 
 def _grid():
@@ -88,8 +88,15 @@ def test_report_math_and_json(tmp_path):
         np.ones((12, 12, 12), np.int32), ["minecraft:air", "minecraft:stone"], np.zeros(3, np.int32)
     )
     assert build_report(big).rows[0].shulkers == 1.0  # 1728 blocks
-    text = format_table(r, top=2)
-    assert "minecraft:stone" in text and "1 more" in text
+    text = format_text(r, top=2)
+    assert "stone" in text and "1 more" in text and "Total: 4 blocks (4 blocks)" in text
+    assert breakdown(2000) == (1, 4, 16) and format_count(2000) == "1 shulker, 4 stacks, 16 blocks"
+    assert (
+        format_count(1728) == "1 shulker"
+        and format_count(130) == "2 stacks, 2 blocks"
+        and format_count(0) == "0 blocks"
+    )
+    assert (write_text(r, tmp_path / "r.txt")).read_text().startswith("t: 3 wide x 2 tall x 4 long")
     p = write_json(r, tmp_path / "r.json")
     data = json.loads(p.read_text())
     assert data["blocks"]["minecraft:stone"] == 2 and data["total_blocks"] == 4

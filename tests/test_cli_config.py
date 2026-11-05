@@ -77,8 +77,11 @@ def test_convert_cli_end_to_end(tmp_path, capsys):
     assert rc == 0
     run = out.parent / "cube"  # every run gets its own folder
     assert (run / "cube.litematic").exists() and (run / "cube.schem").exists()
-    assert (run / "iso.png").exists() and (run / "top.png").exists()
+    assert (run / "png" / "iso.png").exists() and (run / "png" / "top.png").exists()
+    assert (run / "viewer.html").exists()
     report = json.loads((run / "report.json").read_text())
+    text = (run / "report.txt").read_text()
+    assert "Total: 386 blocks (6 stacks, 2 blocks)" in text
     assert report["total_blocks"] == 9**3 - 7**3
     bg = load_blocks(run / "cube.litematic")
     assert bg.dims.tolist() == [9, 9, 9]
@@ -97,7 +100,7 @@ def test_split_commands(tmp_path, capsys):
     lit = tmp_path / "cube" / "cube.litematic"
     assert lit.exists()
     assert main(["render", str(lit), "--view", "north", "--scale", "3", "-q"]) == 0
-    assert (tmp_path / "cube" / "north.png").exists()
+    assert (tmp_path / "cube" / "png" / "north.png").exists()
     assert main(["report", str(lit), "--top", "3"]) == 0
     assert "would fall" in capsys.readouterr().out
     bg = load_blocks(lit)

@@ -106,12 +106,23 @@ def _add_render_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--max-px", type=int)
     g.add_argument("--scale", type=int, help="pixels per voxel")
     g.add_argument("--no-ao", action="store_true", default=None)
-    g.add_argument("--slices", action="store_true", default=None, help="one PNG per Y layer with a grid")
+    g.add_argument("--slices", action="store_true", default=None, help=argparse.SUPPRESS)
+    g.add_argument("--ghost", action="store_true", default=None, help=argparse.SUPPRESS)
+    g.add_argument("--no-viewer", action="store_true", default=None, help="skip writing viewer.html")
     g.add_argument(
-        "--ghost", action="store_true", default=None, help="draw the layer below at 30%% in slices"
+        "--report", action="store_true", default=None, help="print the block report and write report.txt"
     )
     g.add_argument(
-        "--report", action="store_true", default=None, help="print the block report and write JSON"
+        "--install",
+        action="store_true",
+        default=None,
+        help="copy the schematic into Minecraft's schematics folder",
+    )
+    g.add_argument(
+        "--install-dir", metavar="DIR", help="schematics folder (default: the official launcher's)"
+    )
+    g.add_argument(
+        "--force", action="store_true", default=None, help="with --install: replace an existing file"
     )
 
 
@@ -195,6 +206,9 @@ def config_from_args(args: argparse.Namespace) -> Config:
     _set(e, "namespace", getattr(args, "namespace", None))
     _set(e, "max_commands", getattr(args, "max_commands", None))
     _set(e, "gltf_mode", getattr(args, "gltf_mode", None))
+    _set(e, "install", getattr(args, "install", None))
+    _set(e, "install_dir", getattr(args, "install_dir", None))
+    _set(e, "install_force", getattr(args, "force", None))
     # render / report
     r = cfg.render
     if getattr(args, "render", None):
@@ -210,6 +224,8 @@ def config_from_args(args: argparse.Namespace) -> Config:
         r.ao = False
     _set(r, "slices", getattr(args, "slices", None))
     _set(r, "ghost", getattr(args, "ghost", None))
+    if getattr(args, "no_viewer", None):
+        r.viewer = False
     if getattr(args, "report", None):
         cfg.report = True
     return cfg
@@ -322,7 +338,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     from .pipeline import run_dir_for
 
     src = Path(args.blocks)
-    out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else run_dir_for(src)
+    out_dir = Path(cfg.render.out_dir) if cfg.render.out_dir else run_dir_for(src) / "png"
     for p in render_views(bg, atlas, out_dir, "", views, render_settings(cfg)):
         print(p)
     if cfg.render.slices:
@@ -333,16 +349,17 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     from .exporters import load_blocks
-    from .report import build_report, format_table, write_json
+    from .report import build_report, format_text, write_json, write_text
 
     bg = load_blocks(args.blocks)
     report = build_report(bg, Path(args.blocks).stem)
-    print(format_table(report, args.top))
+    print(format_text(report, args.top))
     from .pipeline import run_dir_for
 
-    out = Path(args.json) if args.json else run_dir_for(args.blocks) / "report.json"
-    write_json(report, out)
-    print(f"report JSON: {out}")
+    out = Path(args.json) if args.json else run_dir_for(args.blocks) / "report.txt"
+    write_text(report, out)
+    write_json(report, out.with_suffix(".json"))
+    print(f"report: {out}")
     return 0
 
 

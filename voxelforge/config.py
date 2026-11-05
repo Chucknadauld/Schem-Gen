@@ -67,6 +67,9 @@ class ExportConfig:
     namespace: str = "voxelforge"
     max_commands: int = 60000
     gltf_mode: str = "blocks"  # blocks (atlas-textured) | voxels (vertex colours)
+    install: bool = False  # copy schematics into the Minecraft schematics folder
+    install_dir: str | None = None  # default: the official launcher's folder for this OS
+    install_force: bool = False  # replace an existing file of the same name
 
 
 @dataclass
@@ -79,6 +82,7 @@ class RenderConfig:
     out_dir: str | None = None
     slices: bool = False
     ghost: bool = False
+    viewer: bool = True  # always write viewer.html into the run folder
 
 
 @dataclass

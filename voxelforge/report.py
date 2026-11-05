@@ -1,4 +1,4 @@
-"""Block report: counts in shulker boxes and stacks, dimensions, blocks that would fall."""
+"""Block report: what to gather, in full shulker boxes, full stacks and loose blocks."""
 
 from __future__ import annotations
 
@@ -11,6 +11,37 @@ import numpy as np
 
 from .blockgrid import BlockGrid
 from .constants import FALLABLE_BLOCKS, SHULKER_BLOCKS, STACK_BLOCKS
+
+SHULKER_SLOTS = 27
+# Stack sizes other than 64. Everything the atlas can place is a full block (stack 64); the table
+# exists so items like ender pearls (16) or totems (1) are handled if a palette ever includes them.
+STACK_SIZES: dict[str, int] = {}
+
+
+def stack_size(name: str) -> int:
+    return STACK_SIZES.get(name, STACK_BLOCKS)
+
+
+def breakdown(count: int, name: str = "") -> tuple[int, int, int]:
+    """(full shulkers, full stacks beyond those, loose blocks) for `count` blocks of `name`."""
+    stack = stack_size(name)
+    per_shulker = SHULKER_SLOTS * stack
+    shulkers, rest = divmod(count, per_shulker)
+    stacks, blocks = divmod(rest, stack)
+    return shulkers, stacks, blocks
+
+
+def format_count(count: int, name: str = "") -> str:
+    """`2000` → "1 shulker, 4 stacks, 16 blocks"; zero parts are left out; "0 blocks" when empty."""
+    shulkers, stacks, blocks = breakdown(count, name)
+    parts = []
+    if shulkers:
+        parts.append(f"{shulkers} shulker" + ("s" if shulkers != 1 else ""))
+    if stacks:
+        parts.append(f"{stacks} stack" + ("s" if stacks != 1 else ""))
+    if blocks or not parts:
+        parts.append(f"{blocks} block" + ("s" if blocks != 1 else ""))
+    return ", ".join(parts)
 
 
 @dataclass
@@ -62,21 +93,37 @@ def build_report(bg: BlockGrid, name: str = "") -> Report:
     )
 
 
-def format_table(report: Report, top: int | None = None) -> str:
+def format_text(report: Report, top: int | None = None) -> str:
+    """Human report: one line per block with full shulkers / stacks / loose blocks, then totals."""
     rows = report.rows if top is None else report.rows[:top]
-    width = max([len(r.name) for r in rows] + [10])
+    short = [r.name.removeprefix("minecraft:") for r in rows]
+    width = max([len(s) for s in short] + [8])
     lines = [
-        f"{report.name or 'build'}: {report.dims[0]} x {report.dims[1]} x {report.dims[2]} (W x H x L), "
-        f"{report.total_blocks:,} blocks, {report.unique_blocks} block types, "
-        f"{report.total_blocks / SHULKER_BLOCKS:.2f} shulkers total, {report.falling_blocks:,} would fall",
-        f"{'block':<{width}}  {'count':>9}  {'shulkers':>8}  {'stacks':>8}",
+        f"{report.name or 'build'}: {report.dims[0]} wide x {report.dims[1]} tall x {report.dims[2]} long",
+        "",
     ]
-    for r in rows:
-        lines.append(f"{r.name:<{width}}  {r.count:>9,}  {r.shulkers:>8.2f}  {r.stacks:>8.1f}")
+    for r, s in zip(rows, short, strict=True):
+        lines.append(f"{s:<{width}}  {format_count(r.count, r.name):<34}  = {r.count:,}")
     if top is not None and len(report.rows) > top:
         rest = sum(r.count for r in report.rows[top:])
-        lines.append(f"{'… ' + str(len(report.rows) - top) + ' more':<{width}}  {rest:>9,}")
+        lines.append(f"{'… ' + str(len(report.rows) - top) + ' more types':<{width}}  {'':<34}  = {rest:,}")
+    lines.append("")
+    lines.append(
+        f"Total: {report.total_blocks:,} blocks ({format_count(report.total_blocks)}), "
+        f"{report.unique_blocks} block types"
+        + (f", {report.falling_blocks:,} would fall" if report.falling_blocks else "")
+    )
     return "\n".join(lines)
+
+
+format_table = format_text  # backwards-compatible name
+
+
+def write_text(report: Report, path: str | Path) -> Path:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(format_text(report) + "\n")
+    return p
 
 
 def write_json(report: Report, path: str | Path) -> Path:

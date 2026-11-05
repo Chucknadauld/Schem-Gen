@@ -27,7 +27,7 @@ from .modifiers import ModifierContext, apply_block_modifiers, apply_voxel_modif
 from .palette import Palette, resolve_palette
 from .preprocess import PreprocessContext, apply_preprocess
 from .render import RenderSettings, render_slices, render_views
-from .report import Report, build_report, format_table, write_json
+from .report import Report, build_report, format_table, write_json, write_text
 from .voxelgrid import VoxelGrid
 from .voxelise import VoxeliseSettings, voxelise
 
@@ -46,6 +46,8 @@ class RunResult:
     timings: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     cached: list[str] = field(default_factory=list)
+    viewer: Path | None = None
+    installed: list[Path] = field(default_factory=list)
 
 
 @contextmanager
@@ -253,7 +255,7 @@ def stage_render(bg: BlockGrid, config: Config, atlas: Atlas | None) -> list[Pat
 
         views = list(VIEWS)
     if views:
-        paths.extend(render_views(bg, atlas, out_dir, "", views, render_settings(config)))
+        paths.extend(render_views(bg, atlas, out_dir / "png", "", views, render_settings(config)))
     if config.render.slices:
         slices = render_slices(bg, atlas, out_dir, "", render_settings(config), config.render.ghost)
         log.info("Rendered %d slices into %s", len(slices), slices[0].parent if slices else out_dir)
@@ -268,10 +270,60 @@ def stage_report(bg: BlockGrid, config: Config) -> tuple[Report, Path | None]:
     report = build_report(bg, name)
     path = None
     if config.report or config.report_path:
-        path = Path(config.report_path) if config.report_path else out_dir / "report.json"
-        write_json(report, path)
+        path = Path(config.report_path) if config.report_path else out_dir / "report.txt"
+        write_text(report, path)
+        write_json(report, path.with_suffix(".json"))  # machine-readable twin, used by --palette-from-counts
         log.info("Wrote %s", path)
     return report, path
+
+
+def stage_viewer(bg: BlockGrid, config: Config, atlas: Atlas | None) -> Path | None:
+    if not config.render.viewer:
+        return None
+    from .viewer import write_viewer
+
+    out_dir, name, _files = run_paths(config)
+    p = write_viewer(bg, atlas, out_dir / "viewer.html", name)
+    log.info("Wrote %s", p)
+    return p
+
+
+def default_schematics_dir() -> Path:
+    """Litematica's schematics folder for the official launcher on this OS."""
+    import os
+    import sys
+
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "minecraft" / "schematics"
+    if sys.platform.startswith("win"):
+        return (
+            Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / ".minecraft" / "schematics"
+        )
+    return Path.home() / ".minecraft" / "schematics"
+
+
+def stage_install(paths: list[Path], config: Config) -> tuple[list[Path], list[str]]:
+    """Copy exported schematics into the Minecraft schematics folder (`--install`)."""
+    import shutil
+
+    e = config.export
+    if not e.install:
+        return [], []
+    target_dir = Path(e.install_dir).expanduser() if e.install_dir else default_schematics_dir()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    installed: list[Path] = []
+    warnings: list[str] = []
+    for p in paths:
+        if p.suffix.lower() not in (".litematic", ".schem", ".schematic", ".nbt"):
+            continue
+        dest = target_dir / p.name
+        if dest.exists() and not e.install_force:
+            warnings.append(f"install: {dest} already exists; add --force to replace it")
+            continue
+        shutil.copy2(p, dest)
+        installed.append(dest)
+        log.info("Installed %s", dest)
+    return installed, warnings
 
 
 # -- stage cache ------------------------------------------------------------------------------------------
@@ -393,6 +445,9 @@ def run(config: Config, progress: bool = True) -> RunResult:
         with _timed("export", t, bar):
             result.outputs = stage_export(bg, config, atlas)
             _warn(result, bg.warnings)
+            result.viewer = stage_viewer(bg, config, atlas)
+            result.installed, install_warnings = stage_install(result.outputs, config)
+            _warn(result, install_warnings)
         if config.render.views or config.render.slices:
             with _timed("render", t, bar):
                 result.renders = stage_render(bg, config, atlas)
@@ -414,10 +469,14 @@ def summarize(result: RunResult, top: int = 15) -> str:
     if result.outputs:
         lines.append(f"Run folder: {result.outputs[0].parent}")
         lines.append("Outputs: " + ", ".join(str(p) for p in result.outputs))
+    if result.installed:
+        lines.append("Installed: " + ", ".join(str(p) for p in result.installed))
     if result.renders:
-        lines.append("Renders: " + ", ".join(str(p) for p in result.renders))
+        lines.append("Previews: " + ", ".join(str(p) for p in result.renders))
+    if result.viewer:
+        lines.append(f"Viewer: {result.viewer} (open in a browser)")
     if result.report_path:
-        lines.append(f"Report JSON: {result.report_path}")
+        lines.append(f"Report: {result.report_path}")
     if result.cached:
         lines.append("From cache: " + ", ".join(result.cached))
     if result.warnings:
