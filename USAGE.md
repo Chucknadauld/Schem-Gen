@@ -156,8 +156,8 @@ schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik P
   `--background` + `--padding`, `--back` (layers behind the front when `--depth` > 1). Every one takes a block or a
   weighted mix: `stone*3, cobblestone`. `--seed` reshuffles a mix.
 - **Walls**: `--facing` is the way the front points (the west border wall faces east), eight directions; a diagonal is a
-  staircase and the design is squashed by 1/√2 so it reads right (`--no-diagonal-compensate` to keep it). `--temp` puts a
-  full sheet directly in front (for printing behind the 2b2t world border), `--floor` a strip under it to stand on.
+  staircase and the design is squashed by 1/√2 so it reads right (`--no-diagonal-compensate` to keep it). `--temp` puts a temp
+  block directly in front of every design block, 1:1 (for printing behind the 2b2t world border), `--floor` a strip under it to stand on.
   `--corner nw|ne|sw|se --split N` puts columns `0..N-1` on the wall you read first and the rest on the other wall.
 - **Flat**: `--facing` is where the top of the text points; `--view-from below` mirrors a ceiling piece so it reads right.
 - **Pictures**: `colour` mode goes through the normal palette/quantise/dither/smoothness; `stencil` mode thresholds the

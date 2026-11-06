@@ -92,7 +92,7 @@ def test_temp_layer_floor_and_depth() -> None:
     # x = columns, y = rows (+1 floor); z: floor(−2), temp + floor(−1), front(0), back(+1)
     assert bg.dims.tolist() == [c.width, c.height + 1, 4]
     occ = bg.blocks != 0
-    assert occ[:, 1:, 1].sum() == c.width * c.height  # temp layer: one full sheet in front (north = −z)
+    assert occ[:, 1:, 1].sum() == c.count  # temp layer: one block in front of each design block (north = −z)
     assert (pal[bg.blocks[:, 1:, 1]][occ[:, 1:, 1]] == "minecraft:netherrack").all()
     assert (pal[bg.blocks[:, 1:, 3]][occ[:, 1:, 3]] == "minecraft:stone").all()  # back layer
     assert occ[:, 0, :2].sum() == c.width * 2  # floor strip: under the temp layer and one step out

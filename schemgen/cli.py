@@ -540,6 +540,8 @@ def cmd_atlas(args: argparse.Namespace) -> int:
             tint=args.tint,
             version_blocks=args.version_blocks,
             require_blockstate=args.require_blockstate,
+            extras_file=args.extra,
+            extras=not args.no_extras,
         )
         json_path, png_path = write_atlas(atlas, sheet, args.out or "out/custom.atlas.json")
         for w in warnings:
@@ -547,6 +549,30 @@ def cmd_atlas(args: argparse.Namespace) -> int:
         print(
             f"{json_path}: {len(atlas['blocks'])} blocks, {len(atlas['textures'])} textures; sheet {png_path}"
         )
+        return 0
+    if args.action == "add":
+        import json
+
+        from PIL import Image
+
+        from .atlas.atlas import resolve_atlas_path
+        from .atlas.build_atlas import add_blocks
+
+        if not args.jar:
+            print("atlas add: --jar PATH is required (where the textures come from)", file=sys.stderr)
+            return 2
+        src = resolve_atlas_path(args.atlas or "vanilla")
+        atlas = json.loads(src.read_text())
+        sheet = Image.open(src.with_suffix("").with_suffix(".png")).convert("RGBA")
+        before = len(atlas["blocks"])
+        atlas, sheet, warnings = add_blocks(
+            atlas, sheet, args.jar, args.resource_pack or [], args.extra, args.tint
+        )
+        json_path, png_path = write_atlas(atlas, sheet, args.out or src)
+        for w in warnings:
+            print(f"warning: {w}", file=sys.stderr)
+        added = len(atlas["blocks"]) - before
+        print(f"{json_path}: {len(atlas['blocks'])} blocks (+{added}); sheet {png_path}")
         return 0
     print(f"unknown atlas action {args.action!r}", file=sys.stderr)
     return 2
@@ -853,8 +879,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true")
     p.set_defaults(func=cmd_config)
 
-    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack")
-    p.add_argument("action", choices=["build"])
+    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack, or add blocks to one")
+    p.add_argument("action", choices=["build", "add"])
+    p.add_argument("--atlas", help="add: the atlas to extend (default vanilla); --out defaults to that file")
+    p.add_argument("--extra", metavar="FILE", help="extra (non-cube) blocks list (default: the bundled one)")
+    p.add_argument("--no-extras", action="store_true", help="build: do not add the extra blocks")
     p.add_argument("--jar", help="client jar (or an unpacked directory with assets/minecraft/...)")
     p.add_argument(
         "--resource-pack", action="append", metavar="ZIP_OR_DIR", help="layered over the jar (repeatable)"

@@ -121,7 +121,7 @@ class ArtConfig:
     diagonal_compensate: bool = True  # diagonal walls: squash by 1/√2 so letters look right head-on
     depth: int = 1  # layers (1 = a single sheet)
     back: str = ""  # block/mix for the layers behind the front one; empty = same blocks
-    temp: str = ""  # wall: a full layer in front of the design (printing behind a world border)
+    temp: str = ""  # wall: a temp block in front of every design block (printing behind a world border)
     floor: str = ""  # wall: a strip under the temp layer to stand on
     floor_depth: int = 2  # how far the floor strip reaches toward the viewer
     corner: str = ""  # nw | ne | sw | se: wrap the design around that world-border corner

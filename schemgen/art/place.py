@@ -104,7 +104,8 @@ def place_wall(
     floor_depth: int = 2,
     rng: np.random.Generator,
 ) -> list[Placement]:
-    """Front layer, extra layers behind, a temp layer in front and a floor strip, for one wall.
+    """Front layer, extra layers behind, a temp block in front of every design block and a floor
+    strip under the temp layer, for one wall.
     `anchor` says which column sits at `origin`: the first (left) or the last (right)."""
     right, step_back, step_front = wall_frame(facing)
     H, W = canvas.cells.shape
@@ -120,16 +121,8 @@ def place_wall(
         out.append(
             Placement((front + step_back * k).astype(np.int32), _mix(back, len(names), rng, names), 20)
         )
-    if temp is not None:
-        rr, cc = np.mgrid[0:H, 0:W]
-        rr, cc = rr.ravel(), cc.ravel()
-        sheet = (
-            base
-            + cc[:, None] * right
-            + np.stack([np.zeros_like(rr), H - 1 - rr, np.zeros_like(rr)], 1)
-            + step_front
-        )
-        out.append(Placement(sheet.astype(np.int32), temp.choose(len(rr), rng), 10))
+    if temp is not None:  # one temp block directly in front of every design block (1:1)
+        out.append(Placement((front + step_front).astype(np.int32), temp.choose(len(names), rng), 10))
         if floor is not None:
             cc = np.arange(W)
             bottom = base + cc[:, None] * right + np.array([0, -1, 0])
@@ -164,10 +157,8 @@ def place_flat(
         layer = front + np.array([0, -up * k, 0])
         out.append(Placement(layer.astype(np.int32), _mix(back, len(names), rng, names), 20))
     if temp is not None:
-        H, W = c.cells.shape
-        rr, cc = np.mgrid[0:H, 0:W]
-        sheet = np.stack([cc.ravel(), np.full(rr.size, up), rr.ravel()], 1)
-        out.append(Placement(sheet.astype(np.int32), temp.choose(rr.size, rng), 10))
+        sheet = front + np.array([0, up, 0])
+        out.append(Placement(sheet.astype(np.int32), temp.choose(len(names), rng), 10))
     return out
 
 

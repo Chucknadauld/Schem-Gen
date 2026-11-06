@@ -1,0 +1,9 @@
+{
+  "_comment": "Blocks whose models are not plain cubes, drawn as cubes with these face textures. `schemgen atlas build` adds them when the textures exist; `schemgen atlas add` appends them to an existing atlas. Faces: up, down, north, south, east, west (or `all`, `sides`).",
+  "minecraft:anvil": {"up": "anvil_top", "sides": "anvil", "down": "anvil"},
+  "minecraft:chipped_anvil": {"up": "chipped_anvil_top", "sides": "anvil", "down": "anvil"},
+  "minecraft:damaged_anvil": {"up": "damaged_anvil_top", "sides": "anvil", "down": "anvil"},
+  "minecraft:enchanting_table": {"up": "enchanting_table_top", "sides": "enchanting_table_side", "down": "enchanting_table_bottom"},
+  "minecraft:respawn_anchor": {"up": "respawn_anchor_top_off", "sides": "respawn_anchor_side0", "down": "respawn_anchor_bottom"},
+  "minecraft:heavy_core": {"all": "heavy_core"}
+}

@@ -200,6 +200,32 @@ def _first_frame(image: Image.Image) -> Image.Image:
     return image.crop((0, 0, w, w)) if h > w and h % w == 0 else image
 
 
+def default_extras_file() -> Path:
+    return Path(str(resources.files("schemgen.atlas").joinpath("data/extra-blocks.json")))
+
+
+def load_extras(path: str | Path | None) -> dict[str, dict[str, str]]:
+    """Non-cube blocks to add anyway (anvils, enchanting table, …): name → six canonical face textures."""
+    p = Path(path) if path else default_extras_file()
+    if not p.is_file():
+        return {}
+    data = json.loads(p.read_text())
+    out: dict[str, dict[str, str]] = {}
+    for name, spec in data.items():
+        if name.startswith("_") or not isinstance(spec, dict):
+            continue
+        faces: dict[str, str] = {}
+        for face in FACES:
+            side = face in ("north", "south", "east", "west")
+            tex = spec.get(face) or (spec.get("sides") if side else None)
+            tex = tex or spec.get("all")
+            if tex is None:
+                raise ValueError(f"{p}: {name} has no texture for face {face!r}")
+            faces[face] = _canonical(str(tex))
+        out[name if ":" in name else "minecraft:" + name] = faces
+    return out
+
+
 def load_ignore(path: str | Path | None) -> set[str]:
     p = Path(path) if path else default_ignore_file()
     return {ln.strip() for ln in p.read_text().splitlines() if ln.strip() and not ln.startswith("#")}
@@ -225,8 +251,11 @@ def build_atlas(
     tint: str = "plains",
     version_blocks: str | Path | None = None,
     require_blockstate: bool = False,
+    extras_file: str | Path | None = None,
+    extras: bool = True,
 ) -> tuple[dict[str, Any], Image.Image, list[str]]:
-    """Return (atlas json dict, sheet image, warnings)."""
+    """Return (atlas json dict, sheet image, warnings). `extras` adds the bundled non-cube
+    blocks (anvils, enchanting table, respawn anchor, heavy core) when their textures exist."""
     sources = [AssetSource(Path(jar))] + [AssetSource(Path(p)) for p in resource_packs]
     ignore = load_ignore(ignore_file)
     allowed = version_block_names(version_blocks) if version_blocks else None
@@ -262,6 +291,16 @@ def build_atlas(
             continue
         blocks.append({"name": block_name, "faces": faces})
         textures_needed.update(faces.values())
+    if extras:  # only when every texture exists (older jars lack e.g. heavy_core): no warning otherwise
+        have = {b["name"] for b in blocks}
+        for name, faces in load_extras(extras_file).items():
+            if name in have or (allowed is not None and name not in allowed):
+                continue
+            if all(
+                _layered_read(sources, TEXTURES_DIR + _short(t) + ".png") is not None for t in faces.values()
+            ):
+                blocks.append({"name": name, "faces": faces})
+                textures_needed.update(faces.values())
 
     texture_names = sorted(textures_needed)
     images: dict[str, Image.Image] = {}
@@ -325,6 +364,100 @@ def build_atlas(
             }
         )
     atlas = {"formatVersion": 3, "atlasSize": atlas_size, "blocks": out_blocks, "textures": textures}
+    return atlas, sheet, warnings
+
+
+def _canonical_tex(t: str) -> str:
+    return t if ":" in t else _canonical(t)
+
+
+def add_blocks(
+    atlas: dict[str, Any],
+    sheet: Image.Image,
+    jar: str | Path,
+    resource_packs: Iterable[str | Path] = (),
+    extras_file: str | Path | None = None,
+    tint: str = "plains",
+) -> tuple[dict[str, Any], Image.Image, list[str]]:
+    """Append the extra blocks (see `load_extras`) to an existing atlas, reading their textures
+    from a jar / resource packs. Existing tiles keep their place; the sheet grows if needed."""
+    sources = [AssetSource(Path(jar))] + [AssetSource(Path(p)) for p in resource_packs]
+    warnings: list[str] = []
+    atlas = json.loads(json.dumps(atlas))
+    have = {b["name"] for b in atlas["blocks"]}
+    textures: dict[str, Any] = atlas["textures"]
+    new_blocks: list[dict[str, Any]] = []
+    needed: list[str] = []
+    for name, faces in load_extras(extras_file).items():
+        if name in have:
+            continue
+        new_blocks.append({"name": name, "faces": faces})
+        needed.extend(t for t in faces.values() if t not in textures and t not in needed)
+    images: dict[str, Image.Image] = {}
+    for tex in needed:
+        raw = _layered_read(sources, TEXTURES_DIR + _short(tex) + ".png")
+        if raw is None:
+            warnings.append(f"texture {tex} not found; blocks using it were skipped")
+            continue
+        images[tex] = _first_frame(Image.open(io.BytesIO(raw)).convert("RGBA"))
+    new_blocks = [b for b in new_blocks if all(t in textures or t in images for t in b["faces"].values())]
+    new_texs = [t for t in needed if t in images and any(t in b["faces"].values() for b in new_blocks)]
+    if not new_blocks:
+        return atlas, sheet, warnings
+    cell = 16
+    size = int(atlas["atlasSize"])
+    used = {(t["atlasColumn"], t["atlasRow"]) for t in textures.values()}
+    total = len(textures) + len(new_texs)
+    if total > size * size:  # grow and re-lay everything, copying the old tiles across
+        new_size = math.ceil(math.sqrt(total))
+        grown = Image.new("RGBA", (new_size * cell * 3, new_size * cell * 3), (255, 255, 255, 0))
+        by_place = sorted(textures.values(), key=lambda t: (t["atlasRow"], t["atlasColumn"]))
+        for i, t in enumerate(by_place):
+            c0, r0 = t["atlasColumn"] * cell * 3, t["atlasRow"] * cell * 3
+            block = sheet.crop((c0, r0, c0 + cell * 3, r0 + cell * 3))
+            col, row = i % new_size, i // new_size
+            grown.paste(block, (col * cell * 3, row * cell * 3))
+            t["atlasColumn"], t["atlasRow"] = col, row
+        sheet, size = grown, new_size
+        used = {(t["atlasColumn"], t["atlasRow"]) for t in textures.values()}
+        atlas["atlasSize"] = size
+    else:
+        sheet = sheet.copy()
+    free = [(i % size, i // size) for i in range(size * size) if (i % size, i // size) not in used]
+    for tex in new_texs:
+        col, row = free.pop(0)
+        img = images[tex]
+        tint_rgb = TINTS.get(_short(tex)) if tint == "plains" else None
+        colour, std = texture_stats(img, tint_rgb)
+        textures[tex] = {
+            "atlasColumn": col,
+            "atlasRow": row,
+            "colour": {"r": colour[0], "g": colour[1], "b": colour[2], "a": colour[3]},
+            "std": std,
+        }
+        tile = img.resize((cell, cell), Image.Resampling.NEAREST) if img.size != (cell, cell) else img
+        for dx in range(3):
+            for dy in range(3):
+                sheet.paste(tile, (col * cell * 3 + dx * cell, row * cell * 3 + dy * cell))
+    for b in new_blocks:
+        face_cols: F64 = np.asarray(
+            [[textures[t]["colour"][k] for k in "rgba"] for t in (b["faces"][f] for f in FACES)],
+            dtype=np.float64,
+        )
+        mean = face_cols.mean(axis=0)
+        atlas["blocks"].append(
+            {
+                "name": b["name"],
+                "faces": {f: b["faces"][f] for f in FACES},
+                "colour": {
+                    "r": float(mean[0]),
+                    "g": float(mean[1]),
+                    "b": float(mean[2]),
+                    "a": float(mean[3]),
+                },
+            }
+        )
+    atlas["blocks"].sort(key=lambda b: str(b["name"]))
     return atlas, sheet, warnings
 
 
