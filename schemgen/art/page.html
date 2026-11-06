@@ -68,6 +68,11 @@ textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px 
 #drop{border:1px dashed #555;border-radius:4px;padding:6px;text-align:center;color:#999;margin:4px 0}
 #drop.over{border-color:#8cf;color:#8cf}
 .warn{color:#fc6;white-space:pre-wrap}
+details.sec>summary{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab;cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
+details.sec>summary::before{content:"▸";font-size:10px;color:#678;transition:transform .15s}
+details.sec[open]>summary::before{transform:rotate(90deg)}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec{border-bottom:1px solid #2e2e2e;padding-bottom:6px}
 </style>
 <!--THREE_IMPORTMAP--></head>
 <body>
@@ -88,28 +93,35 @@ textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px 
 <div id="resizer" title="drag to resize the side menu"></div>
 <div id="panel">
 <div class="row"><button id="resetAll" title="put every setting back to how the studio started">reset everything</button></div>
-<h3>Saved designs</h3>
+<details class="sec" data-sec="saveddesigns" open><summary>Saved designs</summary>
 <div class="row"><input type="text" id="projName" placeholder="name this design" style="flex:1;width:auto"><button id="saveProj">save</button></div>
 <div id="projList"></div>
 <div id="projMsg" class="hint"></div>
 
-<h3>Text</h3>
+</details>
+<details class="sec" data-sec="text" open><summary>Text</summary>
 <textarea id="text" data-k="text" rows="2" placeholder="your words (several lines allowed)"></textarea>
-<div class="row"><label>font</label><select id="font" data-k="font" style="max-width:170px"></select><button class="sec" id="galleryBtn" title="every font drawn with your text">gallery</button></div>
+<div class="row"><label>font</label><select id="font" data-k="font" style="max-width:170px"></select><button class="sec" id="galleryBtn" title="every font drawn with your text, big">gallery (large)</button></div>
 <div class="row"><label title="total height of the design in blocks, outline included">height</label><input type="number" id="height" min="3" max="2000" step="1" data-k="height"><span class="hint" id="sizeHint"></span></div>
 <div class="row"><label title="ink threshold: lower = bolder, thicker letters">weight</label><input type="range" id="weight" min="0.05" max="0.95" step="0.01" data-k="weight"><span class="val" id="weight_v"></span></div>
 <div class="row"><label>letter gap</label><input type="range" id="letter_spacing" min="-10" max="30" step="1" data-k="letter_spacing"><span class="val" id="letter_spacing_v"></span></div>
 <div class="row"><label>line gap</label><input type="range" id="line_spacing" min="0.5" max="2.5" step="0.05" data-k="line_spacing"><span class="val" id="line_spacing_v"></span></div>
 <div class="row"><label>align</label><select id="align" data-k="align"><option>left</option><option>center</option><option>right</option></select><label style="flex:0 0 auto" title="0 = free; else the design is squeezed to fit">max width</label><input type="number" id="max_width" min="0" max="5000" step="1" data-k="max_width" style="width:60px"></div>
 
-<h3>Picture</h3>
+</details>
+<details class="sec" data-sec="fonts" open><summary>Fonts — your text in every font</summary>
+<div class="hint">redraws as you type; click a font to use it · <span id="fontsDir2"></span> and <code>schemgen fonts install NAME</code> add more</div>
+<img id="galleryInline" alt="every font" style="display:block;width:100%;cursor:pointer;border:1px solid #333;margin:4px 0">
+</details>
+<details class="sec" data-sec="picture" open><summary>Picture</summary>
 <div id="drop">drop a PNG / JPG here, or <label style="color:#8cf;cursor:pointer">choose a file<input type="file" id="file" accept="image/*" style="display:none"></label></div>
 <div class="row"><input type="text" id="image" data-k="image" placeholder="or type a path to a picture" style="flex:1;width:auto"><button class="sec" id="clearImg">none</button></div>
 <div class="row"><label>mode</label><select id="image_mode" data-k="image_mode"><option value="colour">colour (palette blocks)</option><option value="stencil">stencil (fill block)</option></select></div>
 <div class="row"><label title="stencil: pixels darker than this are ink">threshold</label><input type="range" id="image_threshold" min="0.02" max="0.98" step="0.01" data-k="image_threshold"><span class="val" id="image_threshold_v"></span><label style="flex:0 0 auto"><input type="checkbox" id="image_invert" data-k="image_invert"> invert</label></div>
 <div class="row"><label title="picture height in blocks; 0 = same as height">picture size</label><input type="number" id="image_size" min="0" max="2000" step="1" data-k="image_size"><label style="flex:0 0 auto" title="move the text over the picture: right, down">text offset</label><input type="number" id="tox" data-k="text_offset" data-i="0" step="1" style="width:48px"><input type="number" id="toy" data-k="text_offset" data-i="1" step="1" style="width:48px"></div>
 
-<h3>Blocks</h3>
+</details>
+<details class="sec" data-sec="blocks" open><summary>Blocks</summary>
 <div class="hint">type a block, or a mix like <code>stone*3, cobblestone</code>; press <b>pick</b> then click a swatch below (shift-click adds to a mix)</div>
 <div class="blk"><label>letters</label><span class="chip" data-chip="fill"></span><input type="text" id="fill" data-k="fill"><button class="pk" data-pick="fill">pick</button></div>
 <div class="blk"><label>outline</label><span class="chip" data-chip="outline"></span><input type="text" id="outline" data-k="outline" placeholder="none"><button class="pk" data-pick="outline">pick</button></div>
@@ -124,7 +136,8 @@ textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px 
 <div class="row"><input type="text" id="search" placeholder="search blocks…" style="flex:1;width:auto"><span class="hint" id="pickMsg"></span></div>
 <div id="grid"></div>
 
-<h3>Shape</h3>
+</details>
+<details class="sec" data-sec="shape" open><summary>Shape</summary>
 <div class="row"><label>orientation</label><select id="orientation" data-k="orientation"><option value="wall">wall (vertical)</option><option value="flat">flat (floor / ceiling)</option></select></div>
 <div class="row"><label id="facingLabel">wall faces</label><select id="facing" data-k="facing"></select></div>
 <div class="row" id="flatRow"><label>seen from</label><select id="view_from" data-k="view_from"><option value="above">above (floor)</option><option value="below">below (ceiling)</option></select></div>
@@ -134,22 +147,26 @@ textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px 
 <div class="row" id="splitRow"><label title="column where the second wall starts (-1 = middle)">split at</label><input type="range" id="split" min="-1" max="200" step="1" data-k="split"><span class="val" id="split_v"></span></div>
 <div class="row"><label>seed</label><input type="number" id="seed" min="0" max="99999" step="1" data-k="seed" style="width:64px"><span class="hint">reshuffles block mixes</span></div>
 
-<h3>Picture colours</h3>
+</details>
+<details class="sec" data-sec="picturecolours" open><summary>Picture colours</summary>
 <div class="row"><label>palette</label><select id="palette" data-k="palette"></select></div>
 <div class="row"><label>quantise</label><input type="range" id="quantise" min="0" max="64" step="1" data-k="quantise"><span class="val" id="quantise_v"></span></div>
 <div class="row"><label>dither</label><select id="dither_mode" data-k="dither_mode"><option>ordered</option><option>random</option><option>off</option></select><input type="range" id="dither_magnitude" min="0" max="64" step="1" data-k="dither_magnitude"><span class="val" id="dither_magnitude_v"></span></div>
 <div class="row"><label>smoothness</label><input type="range" id="smoothness" min="0" max="2" step="0.01" data-k="smoothness"><span class="val" id="smoothness_v"></span></div>
 
-<h3>Blocks needed</h3>
+</details>
+<details class="sec" data-sec="blocksneeded" open><summary>Blocks needed</summary>
 <div id="report"></div>
 <div id="warnings" class="warn"></div>
 
-<h3>Export</h3>
+</details>
+<details class="sec" data-sec="export" open><summary>Export</summary>
 <div class="row"><label>name</label><input type="text" id="expName" style="flex:1;width:auto"></div>
 <div class="row"><label>formats</label><label><input type="checkbox" class="fmt" value="litematic" checked> litematic</label><label><input type="checkbox" class="fmt" value="schem"> schem</label><label><input type="checkbox" class="fmt" value="mcfunction"> mcfunction</label></div>
 <div class="row"><label title="writes to out/NAME/ and also copies the schematic into your Minecraft schematics folder"><input type="checkbox" id="install" checked> also copy to Minecraft</label><button id="export">Export</button></div>
 <div class="hint" id="installDir"></div>
 <div id="expMsg" class="hint"></div>
+</details>
 <details><summary>Settings as YAML (project.yaml)</summary><div id="yaml"></div></details>
 </div>
 
@@ -279,18 +296,32 @@ function fillFacings(list){ $('facing').innerHTML = list.map(f => `<option value
 function refreshResets(){ $('resetAll').disabled = !state || JSON.stringify(state.settings) === JSON.stringify(defaults); }
 $('resetAll').onclick = () => { if (!defaults) return; send(JSON.parse(JSON.stringify(defaults))); setControls(defaults); };
 
+// --- collapsible sections (remembered per section) --------------------------------------------
+for (const d of document.querySelectorAll('details.sec')) {
+  try { const v = localStorage.getItem('sgArtSec:' + d.dataset.sec); if (v === '0') d.open = false; if (v === '1') d.open = true; } catch (e) {}
+  d.addEventListener('toggle', () => { try { localStorage.setItem('sgArtSec:' + d.dataset.sec, d.open ? '1' : '0'); } catch (e) {} });
+}
 // --- fonts ------------------------------------------------------------------------------------
+const sampleText = () => (($('text').value || 'Chuck0mode').split('\n')[0].trim() || 'Chuck0mode').slice(0, 40);
+let galleryTimer = null, galleryText = null;
+function refreshGallery(force){
+  const t = sampleText(); if (!force && t === galleryText) return; galleryText = t;
+  $('galleryInline').src = '/api/fonts.png?text=' + encodeURIComponent(t) + '&w=1';
+}
+$('text').addEventListener('input', () => { clearTimeout(galleryTimer); galleryTimer = setTimeout(refreshGallery, 500); });
+function pickFromSheet(e){
+  const img = e.currentTarget, n = state ? state.fonts.length : 0; if (!n) return;
+  const i = Math.floor(e.offsetY * (img.naturalHeight / img.clientHeight) / (img.naturalHeight / n));
+  const f = state.fonts[i]; if (!f) return; $('font').value = f.name; send({font: f.name}); $('gallery').style.display = 'none';
+}
+$('galleryInline').onclick = pickFromSheet;
 function fillFonts(fonts){
   const cats = {}; for (const f of fonts) (cats[f.category] = cats[f.category] || []).push(f);
   $('font').innerHTML = Object.entries(cats).map(([c, fs]) => `<optgroup label="${c}">` + fs.map(f => `<option>${f.name}</option>`).join('') + '</optgroup>').join('');
 }
-$('galleryBtn').onclick = () => { $('gallery').style.display = 'block'; $('galleryImg').src = '/api/fonts.png?text=' + encodeURIComponent(($('text').value || 'Chuck0mode').split('\n')[0].slice(0, 40)) + '&_=' + Date.now(); };
+$('galleryBtn').onclick = () => { $('gallery').style.display = 'block'; $('galleryImg').src = '/api/fonts.png?text=' + encodeURIComponent(sampleText()); };
 $('galleryClose').onclick = () => { $('gallery').style.display = 'none'; };
-$('galleryImg').onclick = e => {
-  const img = e.currentTarget, n = state.fonts.length, cell = img.naturalHeight / n;
-  const i = Math.floor(e.offsetY * (img.naturalHeight / img.clientHeight) / cell);
-  const f = state.fonts[i]; if (!f) return; $('font').value = f.name; send({font: f.name}); $('gallery').style.display = 'none';
-};
+$('galleryImg').onclick = pickFromSheet;
 
 // --- pictures -----------------------------------------------------------------------------------
 async function sendFile(file){
@@ -378,10 +409,10 @@ async function poll(){
     $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
     if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
     if (!atlasList.length) { atlasList = s.atlas; buildGrid(); }
-    if (!fontsFilled) { fillFonts(s.fonts); fillFacings(s.facings); fontsFilled = true; }
+    if (!fontsFilled) { fillFonts(s.fonts); fillFacings(s.facings); fontsFilled = true; $('fontsDir2').textContent = s.fonts_dir; }
     if (!presetsFilled) { $('palette').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); presetsFilled = true; }
     if (s.version !== version) {
-      version = s.version; setControls(s.settings);
+      version = s.version; setControls(s.settings); refreshGallery(false);
       const i = s.info || {}; $('sizeHint').textContent = i.size ? `design ${i.size[0]}×${i.size[1]}` + (i.text_size ? ` · text ${i.text_size[0]}×${i.text_size[1]}` : '') : '';
       if (i.size) { $('split').max = i.size[0]; }
       renderReport(s.report); $('warnings').textContent = (s.warnings || []).join('\n'); $('yaml').textContent = s.yaml; refreshResets();
