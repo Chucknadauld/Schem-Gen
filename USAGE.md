@@ -134,6 +134,38 @@ layers on top for a project. Saved palettes live in `~/.schemgen/palettes/`.
   `--force` to replace a file with the same name).
 - `--config project.yaml` — all of the above as a file; `--dump-config` prints the effective settings in that format.
 
+## Art — text and pictures on a wall or floor
+
+A separate tool for flat builds: words in any font, or a picture, one block thick (or thicker).
+Same exporters, previews, report and "copy to Minecraft" as the model pipeline.
+
+```sh
+schemgen art-studio "Chuck0mode"                 # live editor in the browser (port 8767)
+schemgen art "Chuck0mode" --font Bangers --height 69 --outline black_concrete --outline-width 2 \
+    --facing east --temp netherrack --floor netherrack            # a wall on the west world border
+schemgen art "Chuck0mode" --corner nw --split 50                  # wraps around the NW border corner
+schemgen art --image logo.png --orientation flat --facing northeast --palette chuck   # floor art, rotated 45°
+schemgen art "HI" --image logo.png --image-mode stencil --fill gold_block --height 30
+schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik Pixels"
+```
+
+- **height** is the whole design, outline included (default 69). **weight** lowers the ink threshold for bolder letters.
+- **Blocks**: `--fill`, `--outline` + `--outline-width` (outside grows, inside eats in), `--shadow` + `--shadow-offset X,Y`,
+  `--background` + `--padding`, `--back` (layers behind the front when `--depth` > 1). Every one takes a block or a
+  weighted mix: `stone*3, cobblestone`. `--seed` reshuffles a mix.
+- **Walls**: `--facing` is the way the front points (the west border wall faces east), eight directions; a diagonal is a
+  staircase and the design is squashed by 1/√2 so it reads right (`--no-diagonal-compensate` to keep it). `--temp` puts a
+  full sheet directly in front (for printing behind the 2b2t world border), `--floor` a strip under it to stand on.
+  `--corner nw|ne|sw|se --split N` puts columns `0..N-1` on the wall you read first and the rest on the other wall.
+- **Flat**: `--facing` is where the top of the text points; `--view-from below` mirrors a ceiling piece so it reads right.
+- **Pictures**: `colour` mode goes through the normal palette/quantise/dither/smoothness; `stencil` mode thresholds the
+  picture into the fill block (`--image-threshold`, `--image-invert`). Transparent pixels are air. Text sits on top.
+- **Fonts**: 106 bundled (bold, graffiti, horror, retro, sci-fi, pixel, script, stencil, western), everything installed on
+  your Mac, anything in `~/.schemgen/fonts/`, and the built-in `pixel` 5×7 font. `schemgen fonts preview` draws them all.
+- Previews: with a temp layer the front view only shows netherrack (as in the game); `png/design.png` shows the design alone,
+  and the studio has a "show temp layer + floor" toggle. Saved designs live next to the model projects
+  (`schemgen art-studio` lists them; `schemgen art --config out/NAME/project.yaml` reproduces an export).
+
 ## Other commands
 
 ```sh

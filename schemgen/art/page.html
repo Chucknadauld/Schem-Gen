@@ -1,0 +1,395 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Schem Gen art studio</title>
+<style>
+:root{--pw:360px}
+html,body{margin:0;height:100%;background:#1c1c1c;color:#ddd;font:13px/1.35 system-ui}
+#view{position:fixed;left:0;top:0;right:var(--pw);bottom:0}
+#resizer{position:fixed;top:0;bottom:0;right:calc(var(--pw) - 4px);width:8px;cursor:col-resize;z-index:5;touch-action:none}
+#resizer:hover,#resizer.drag{background:rgba(140,200,255,.35)}
+#panel{position:fixed;right:0;top:0;bottom:0;width:var(--pw);overflow:auto;background:#262626;border-left:1px solid #333;padding:10px 12px;box-sizing:border-box}
+h3{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
+.row label{flex:0 0 98px;color:#bbb}
+.row input[type=range]{flex:1;min-width:50px}
+.row input[type=number],.row select,.row input[type=text]{width:72px;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:2px 4px}
+.row select{width:auto;max-width:160px}
+.val{width:44px;text-align:right;color:#8cf;font-variant-numeric:tabular-nums}
+.row input.val[type=number]{width:42px;text-align:right;color:#8cf;background:transparent;border-color:transparent;padding:1px 3px;-moz-appearance:textfield}
+.row input.val[type=number]:hover,.row input.val[type=number]:focus{background:#111;border-color:#444}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.row input[type=number]:not(:focus){cursor:ns-resize}
+.vw{display:inline-flex;align-items:center;gap:1px}
+.stp{display:flex;flex-direction:column;gap:1px}
+.stp button{background:#3a3a3a;color:#bbb;padding:0 4px;margin:0;font-size:8px;line-height:10px;height:10px;border-radius:2px;border:0}
+.stp button:hover{background:#3a6ea5;color:#fff}
+.val:disabled + .stp{opacity:.3;pointer-events:none}
+button{background:#3a6ea5;color:#fff;border:0;border-radius:4px;padding:5px 10px;cursor:pointer}
+button.sec{background:#444}
+#status{position:fixed;left:12px;top:10px;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:6px;font-variant-numeric:tabular-nums}
+#snaps{position:fixed;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100vw - var(--pw) - 24px);z-index:4}
+#snaps button{background:rgba(0,0,0,.6);border:1px solid #555;padding:3px 9px;font-size:12px}
+#snaps button:hover{background:#3a6ea5}
+#status .busy{color:#fc6}
+#status .err{color:#f66}
+#grid{display:flex;flex-wrap:wrap;gap:3px;max-height:260px;overflow:auto;border:1px solid #333;padding:4px;background:#1a1a1a}
+.sw{width:32px;height:32px;border:2px solid #333;border-radius:3px;cursor:pointer;background-image:url(/api/sheet.png);background-size:1920px 1920px;image-rendering:pixelated;position:relative;opacity:.35}
+.sw.on{opacity:1;border-color:#8cf}
+.sw.focus{outline:2px solid #fc6}
+.sw .b{position:absolute;right:0;bottom:0;background:rgba(0,0,0,.7);font-size:9px;padding:0 2px;color:#fc6}
+#scanOut .s{display:flex;gap:8px;cursor:pointer;padding:1px 4px;font-family:ui-monospace,Menlo,monospace;font-size:11px}#scanOut .s:hover{background:#333}#scanOut .s.best{color:#8f8}
+#report .r{display:flex;align-items:center;gap:6px}#report .r span{flex:1;overflow:hidden}#report .x{cursor:pointer;color:#f88;background:none;border:0;padding:0 4px;font:inherit}#report .x:hover{color:#fff;background:#a33}
+#report{font-family:ui-monospace,Menlo,monospace;font-size:11px;white-space:pre;max-height:220px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333}
+#yaml{font-family:ui-monospace,Menlo,monospace;font-size:10px;white-space:pre;max-height:200px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333;color:#9c9}
+details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
+.hint{color:#888;font-size:11px}
+#expMsg{white-space:pre-wrap;word-break:break-all}
+#projList .row{margin:2px 0;padding:2px 4px;border-radius:4px}
+#projList .row.cur{background:#2f3b48}
+#projList .pn{flex:1;font-weight:600}
+#projList .hint{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#installDir{word-break:break-all}
+.rst{background:none;border:0;color:#fc6;cursor:pointer;padding:0 3px;font-size:14px;line-height:1;display:none}
+.rst.on{display:inline-block}
+h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1px solid #fc6;border-radius:4px;padding:1px 6px}
+#resetAll{display:none;background:#5a4a1e}
+#resetAll.on{display:inline-block}
+.sw{opacity:1}
+.sw:hover{border-color:#8cf}
+textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:4px;font:13px/1.3 system-ui;resize:vertical}
+.blk{display:flex;align-items:center;gap:6px;margin:3px 0}
+.blk label{flex:0 0 78px;color:#bbb}
+.blk input[type=text]{flex:1;width:auto;min-width:60px}
+.blk button.pk{flex:0 0 auto;padding:1px 7px;background:#3a3a3a;color:#bbb;border:0;border-radius:3px;cursor:pointer}
+.blk button.pk.on{background:#3a6ea5;color:#fff}
+.blk .chip{display:block;width:18px;height:18px;border-radius:3px;border:1px solid #444;background-image:url(/api/sheet.png);background-size:1080px 1080px;image-rendering:pixelated;flex:0 0 auto}
+#gallery{position:fixed;left:0;top:0;bottom:0;width:min(560px,calc(100vw - var(--pw)));overflow:auto;background:rgba(20,20,20,.97);border-right:1px solid #444;display:none;z-index:4}
+#gallery img{display:block;width:100%;cursor:pointer}
+#gallery .bar{position:sticky;top:0;background:#262626;padding:6px 10px;border-bottom:1px solid #333;display:flex;gap:8px;align-items:center}
+#drop{border:1px dashed #555;border-radius:4px;padding:6px;text-align:center;color:#999;margin:4px 0}
+#drop.over{border-color:#8cf;color:#8cf}
+.warn{color:#fc6;white-space:pre-wrap}
+</style>
+<!--THREE_IMPORTMAP--></head>
+<body>
+<div id="view"></div>
+<div id="gallery"><div class="bar"><b>Fonts</b><span class="hint">click one to use it · fonts in <span id="fontsDir"></span> and `schemgen fonts install NAME` add more</span><button class="sec" id="galleryClose" style="margin-left:auto">close</button></div><img id="galleryImg" alt="font gallery"></div>
+<div id="status"><b id="name"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span>
+<br><label title="the temp layer and floor strip hide the design from the front, exactly as they will in the game; untick to look at the design itself"><input type="checkbox" id="helpers"> show temp layer + floor</label> <label><input type="checkbox" id="groundGrid" checked> ground grid</label> <label><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
+<div id="snaps">
+<button data-snap="face" title="straight at the design from the side it faces">Face</button>
+<button data-snap="top">Top</button>
+<button data-snap="bottom">Bottom</button>
+<button data-snap="north" title="from the north, looking south">N</button>
+<button data-snap="south">S</button>
+<button data-snap="east">E</button>
+<button data-snap="west">W</button>
+<button data-snap="iso">Iso</button>
+</div>
+<div id="resizer" title="drag to resize the side menu"></div>
+<div id="panel">
+<div class="row"><button id="resetAll" title="put every setting back to how the studio started">reset everything</button></div>
+<h3>Saved designs</h3>
+<div class="row"><input type="text" id="projName" placeholder="name this design" style="flex:1;width:auto"><button id="saveProj">save</button></div>
+<div id="projList"></div>
+<div id="projMsg" class="hint"></div>
+
+<h3>Text</h3>
+<textarea id="text" data-k="text" rows="2" placeholder="your words (several lines allowed)"></textarea>
+<div class="row"><label>font</label><select id="font" data-k="font" style="max-width:170px"></select><button class="sec" id="galleryBtn" title="every font drawn with your text">gallery</button></div>
+<div class="row"><label title="total height of the design in blocks, outline included">height</label><input type="number" id="height" min="3" max="2000" step="1" data-k="height"><span class="hint" id="sizeHint"></span></div>
+<div class="row"><label title="ink threshold: lower = bolder, thicker letters">weight</label><input type="range" id="weight" min="0.05" max="0.95" step="0.01" data-k="weight"><span class="val" id="weight_v"></span></div>
+<div class="row"><label>letter gap</label><input type="range" id="letter_spacing" min="-10" max="30" step="1" data-k="letter_spacing"><span class="val" id="letter_spacing_v"></span></div>
+<div class="row"><label>line gap</label><input type="range" id="line_spacing" min="0.5" max="2.5" step="0.05" data-k="line_spacing"><span class="val" id="line_spacing_v"></span></div>
+<div class="row"><label>align</label><select id="align" data-k="align"><option>left</option><option>center</option><option>right</option></select><label style="flex:0 0 auto" title="0 = free; else the design is squeezed to fit">max width</label><input type="number" id="max_width" min="0" max="5000" step="1" data-k="max_width" style="width:60px"></div>
+
+<h3>Picture</h3>
+<div id="drop">drop a PNG / JPG here, or <label style="color:#8cf;cursor:pointer">choose a file<input type="file" id="file" accept="image/*" style="display:none"></label></div>
+<div class="row"><input type="text" id="image" data-k="image" placeholder="or type a path to a picture" style="flex:1;width:auto"><button class="sec" id="clearImg">none</button></div>
+<div class="row"><label>mode</label><select id="image_mode" data-k="image_mode"><option value="colour">colour (palette blocks)</option><option value="stencil">stencil (fill block)</option></select></div>
+<div class="row"><label title="stencil: pixels darker than this are ink">threshold</label><input type="range" id="image_threshold" min="0.02" max="0.98" step="0.01" data-k="image_threshold"><span class="val" id="image_threshold_v"></span><label style="flex:0 0 auto"><input type="checkbox" id="image_invert" data-k="image_invert"> invert</label></div>
+<div class="row"><label title="picture height in blocks; 0 = same as height">picture size</label><input type="number" id="image_size" min="0" max="2000" step="1" data-k="image_size"><label style="flex:0 0 auto" title="move the text over the picture: right, down">text offset</label><input type="number" id="tox" data-k="text_offset" data-i="0" step="1" style="width:48px"><input type="number" id="toy" data-k="text_offset" data-i="1" step="1" style="width:48px"></div>
+
+<h3>Blocks</h3>
+<div class="hint">type a block, or a mix like <code>stone*3, cobblestone</code>; press <b>pick</b> then click a swatch below (shift-click adds to a mix)</div>
+<div class="blk"><label>letters</label><span class="chip" data-chip="fill"></span><input type="text" id="fill" data-k="fill"><button class="pk" data-pick="fill">pick</button></div>
+<div class="blk"><label>outline</label><span class="chip" data-chip="outline"></span><input type="text" id="outline" data-k="outline" placeholder="none"><button class="pk" data-pick="outline">pick</button></div>
+<div class="row"><label>outline width</label><input type="number" id="outline_width" min="0" max="50" step="1" data-k="outline_width" style="width:52px"><select id="outline_mode" data-k="outline_mode"><option value="outside">outside (grows)</option><option value="inside">inside (eats in)</option></select></div>
+<div class="blk"><label>shadow</label><span class="chip" data-chip="shadow"></span><input type="text" id="shadow" data-k="shadow" placeholder="none"><button class="pk" data-pick="shadow">pick</button></div>
+<div class="row"><label title="shadow offset: right, down (negative = left, up)">shadow offset</label><input type="number" id="sox" data-k="shadow_offset" data-i="0" step="1" style="width:48px"><input type="number" id="soy" data-k="shadow_offset" data-i="1" step="1" style="width:48px"></div>
+<div class="blk"><label>background</label><span class="chip" data-chip="background"></span><input type="text" id="background" data-k="background" placeholder="none"><button class="pk" data-pick="background">pick</button></div>
+<div class="row"><label title="extra background blocks around the design">padding</label><input type="number" id="padding" min="0" max="500" step="1" data-k="padding" style="width:52px"></div>
+<div class="blk"><label>back layers</label><span class="chip" data-chip="back"></span><input type="text" id="back" data-k="back" placeholder="same as front"><button class="pk" data-pick="back">pick</button></div>
+<div class="blk"><label>temp layer</label><span class="chip" data-chip="temp"></span><input type="text" id="temp" data-k="temp" placeholder="none (e.g. netherrack)"><button class="pk" data-pick="temp">pick</button></div>
+<div class="blk"><label>floor strip</label><span class="chip" data-chip="floor"></span><input type="text" id="floor" data-k="floor" placeholder="none"><button class="pk" data-pick="floor">pick</button></div>
+<div class="row"><input type="text" id="search" placeholder="search blocks…" style="flex:1;width:auto"><span class="hint" id="pickMsg"></span></div>
+<div id="grid"></div>
+
+<h3>Shape</h3>
+<div class="row"><label>orientation</label><select id="orientation" data-k="orientation"><option value="wall">wall (vertical)</option><option value="flat">flat (floor / ceiling)</option></select></div>
+<div class="row"><label id="facingLabel">wall faces</label><select id="facing" data-k="facing"></select></div>
+<div class="row" id="flatRow"><label>seen from</label><select id="view_from" data-k="view_from"><option value="above">above (floor)</option><option value="below">below (ceiling)</option></select></div>
+<div class="row" id="diagRow"><label title="a diagonal wall is a staircase, so each column looks 1.41 blocks wide head-on; this squashes the design to make up for it"><input type="checkbox" id="diagonal_compensate" data-k="diagonal_compensate"> squash for diagonal</label></div>
+<div class="row"><label title="layers thick">depth</label><input type="number" id="depth" min="1" max="64" step="1" data-k="depth" style="width:52px"><label style="flex:0 0 auto" title="how far the floor strip reaches toward you">floor depth</label><input type="number" id="floor_depth" min="1" max="64" step="1" data-k="floor_depth" style="width:52px"></div>
+<div class="row" id="cornerRow"><label title="wrap the design around a world-border corner: the first part goes on the wall you read first">corner</label><select id="corner" data-k="corner"><option value="">none</option><option value="nw">north-west</option><option value="ne">north-east</option><option value="se">south-east</option><option value="sw">south-west</option></select></div>
+<div class="row" id="splitRow"><label title="column where the second wall starts (-1 = middle)">split at</label><input type="range" id="split" min="-1" max="200" step="1" data-k="split"><span class="val" id="split_v"></span></div>
+<div class="row"><label>seed</label><input type="number" id="seed" min="0" max="99999" step="1" data-k="seed" style="width:64px"><span class="hint">reshuffles block mixes</span></div>
+
+<h3>Picture colours</h3>
+<div class="row"><label>palette</label><select id="palette" data-k="palette"></select></div>
+<div class="row"><label>quantise</label><input type="range" id="quantise" min="0" max="64" step="1" data-k="quantise"><span class="val" id="quantise_v"></span></div>
+<div class="row"><label>dither</label><select id="dither_mode" data-k="dither_mode"><option>ordered</option><option>random</option><option>off</option></select><input type="range" id="dither_magnitude" min="0" max="64" step="1" data-k="dither_magnitude"><span class="val" id="dither_magnitude_v"></span></div>
+<div class="row"><label>smoothness</label><input type="range" id="smoothness" min="0" max="2" step="0.01" data-k="smoothness"><span class="val" id="smoothness_v"></span></div>
+
+<h3>Blocks needed</h3>
+<div id="report"></div>
+<div id="warnings" class="warn"></div>
+
+<h3>Export</h3>
+<div class="row"><label>name</label><input type="text" id="expName" style="flex:1;width:auto"></div>
+<div class="row"><label>formats</label><label><input type="checkbox" class="fmt" value="litematic" checked> litematic</label><label><input type="checkbox" class="fmt" value="schem"> schem</label><label><input type="checkbox" class="fmt" value="mcfunction"> mcfunction</label></div>
+<div class="row"><label title="writes to out/NAME/ and also copies the schematic into your Minecraft schematics folder"><input type="checkbox" id="install" checked> also copy to Minecraft</label><button id="export">Export</button></div>
+<div class="hint" id="installDir"></div>
+<div id="expMsg" class="hint"></div>
+<details><summary>Settings as YAML (project.yaml)</summary><div id="yaml"></div></details>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let state = null, version = -1, atlasList = [], defaults = {}, suppress = false, fontsFilled = false, presetsFilled = false;
+let pickTarget = null, savedKey = '', lastProject = undefined;
+
+// --- three.js view (same drawing code as the model studio) ----------------------------------
+const view = $('view');
+/*MESH_JS*/
+const scene = new THREE.Scene(); scene.background = new THREE.Color(MC_SKY);
+let renderer = null, glError = null;
+try { renderer = new THREE.WebGLRenderer({antialias:true}); view.appendChild(renderer.domElement); }
+catch (e) { glError = '3D view unavailable (WebGL failed: ' + (e.message || e) + '); the controls and export still work'; }
+if (renderer) renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 20000);
+const controls = renderer ? new OrbitControls(camera, renderer.domElement) : {update(){}, target: new THREE.Vector3()};
+const sheet = loadSheet('/api/sheet.png');
+let built = null, fitted = false, viewDims = [1, 1, 1];
+function resize(){ if (!renderer) return; const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+(function loop(){ requestAnimationFrame(loop); if (!renderer) return; controls.update(); renderer.render(scene, camera); })();
+window.__sgReady = true;
+
+function showBlocks(d){
+  if (built) { scene.remove(built.opaque, built.blended); built.dispose(); }
+  built = buildMeshes(d, sheet); built.setTextured($('textured').checked);
+  scene.add(built.opaque, built.blended);
+  buildGround(...d.dims);
+  const [dx, dy, dz] = d.dims; viewDims = [dx, dy, dz];
+  if (!fitted) { fitted = true; snapView('face'); }
+}
+let ground = null, groundDims = [1, 1, 1];
+function buildGround(dx, dy, dz){
+  groundDims = [dx, dy, dz]; const cell = 16;
+  if (ground) { scene.remove(ground); ground.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+  ground = new THREE.Group();
+  const pad = 16, lo = -Math.ceil(pad / cell) * cell, hi = Math.ceil((Math.max(dx, dz) + pad) / cell) * cell;
+  const span = hi - lo, mid = (lo + hi) / 2;
+  const fine = new THREE.GridHelper(span, span, 0x000000, 0x000000); fine.material.transparent = true; fine.material.opacity = 0.18; fine.material.depthWrite = false;
+  const chunk = new THREE.GridHelper(span, span / cell, 0xffffff, 0xffffff); chunk.material.transparent = true; chunk.material.opacity = 0.6; chunk.material.depthWrite = false;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshBasicMaterial({color: 0x4f8a3c, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide}));
+  plane.rotation.x = -Math.PI / 2;
+  for (const o of [plane, fine, chunk]) { o.position.set(mid, -0.02, mid); ground.add(o); }
+  chunk.position.y = -0.01; fine.position.y = -0.015;
+  ground.visible = $('groundGrid').checked; scene.add(ground);
+}
+$('groundGrid').onchange = () => { if (ground) ground.visible = $('groundGrid').checked; };
+$('textured').onchange = () => { if (built) built.setTextured($('textured').checked); };
+$('helpers').onchange = () => refetchBlocks();
+async function refetchBlocks(){ showBlocks(await (await fetch('/api/blocks?design=' + ($('helpers').checked ? '0' : '1'))).json()); }
+
+// Camera snaps. "Face" looks straight at the design from the side it faces: for a wall that is the
+// facing direction (diagonals included), for flat art it is above or below.
+const DIRS = {north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0], northeast: [1, 0, -1], southeast: [1, 0, 1], southwest: [-1, 0, 1], northwest: [-1, 0, -1]};
+const SNAP_DIR = {top: [0, 1, 0], bottom: [0, -1, 0], north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0], iso: [1, 0.8, 1]};
+function faceDir(){
+  const s = state ? state.settings : null; if (!s) return [0, 0.8, 1];
+  if (s.orientation === 'flat') return s.view_from === 'below' ? [0, -1, 0] : [0, 1, 0];
+  if (s.corner) { const d = {nw: [1, 0, 1], ne: [-1, 0, 1], se: [-1, 0, -1], sw: [1, 0, -1]}[s.corner]; return d.concat([]); }
+  return (DIRS[s.facing] || [0, 0, -1]).slice();
+}
+function snapView(name){
+  if (!renderer) return;
+  const dir = name === 'face' ? faceDir() : SNAP_DIR[name]; if (!dir) return;
+  const [dx, dy, dz] = viewDims, big = Math.max(dx, dy, dz);
+  const centre = new THREE.Vector3(dx / 2, dy / 2, dz / 2);
+  const dist = (big / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + big / 2;
+  camera.up.set(0, 1, 0); controls.target.copy(centre);
+  camera.position.copy(centre).addScaledVector(new THREE.Vector3(...dir).normalize(), dist);
+  camera.lookAt(centre); controls.update();
+}
+for (const b of document.querySelectorAll('#snaps button')) b.onclick = () => snapView(b.dataset.snap);
+(function(){ const root = document.documentElement, bar = $('resizer');
+  const setPW = w => { w = Math.min(Math.max(w, 280), Math.max(280, innerWidth - 240)); root.style.setProperty('--pw', w + 'px'); resize(); };
+  bar.onpointerdown = e => { e.preventDefault(); bar.classList.add('drag');
+    const move = ev => setPW(innerWidth - ev.clientX);
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); bar.classList.remove('drag'); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); }; })();
+
+// --- controls ---------------------------------------------------------------------------------
+const fmt = v => (Math.abs(v) >= 10 || Number.isInteger(v)) ? String(v) : (+v).toFixed(2);
+const put = (el, text) => { if (el) el.textContent = text; };
+function setControls(s){
+  suppress = true;
+  for (const el of document.querySelectorAll('[data-k]')) {
+    const k = el.dataset.k; let v = s[k];
+    if (el.dataset.i !== undefined) v = (s[k] || [0, 0])[+el.dataset.i];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
+    const out = $(el.id + '_v'); if (out) put(out, fmt(+el.value));
+  }
+  suppress = false;
+  showShape(s); chips();
+}
+let timer = null, queue = {};
+async function flush(){ clearTimeout(timer); if (!Object.keys(queue).length) return; const body = queue; queue = {}; await fetch('/api/settings', {method:'POST', body: JSON.stringify(body)}); }
+function send(patch){ Object.assign(queue, patch); clearTimeout(timer); timer = setTimeout(flush, 220); }
+for (const el of document.querySelectorAll('[data-k]')) {
+  el.addEventListener('input', () => {
+    if (suppress) return;
+    const k = el.dataset.k; const out = $(el.id + '_v'); if (out) put(out, fmt(+el.value));
+    if (el.dataset.i !== undefined) { const pair = [...document.querySelectorAll(`[data-k="${k}"]`)].sort((a, b) => +a.dataset.i - +b.dataset.i).map(e => +e.value || 0); send({[k]: pair}); return; }
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.type === 'range' || el.type === 'number') v = +v;
+    send({[k]: v}); refreshResets(); if (k === 'orientation' || k === 'corner' || k === 'facing') showShape(Object.assign({}, state.settings, {[k]: v}));
+    if (['fill','outline','shadow','background','back','temp','floor'].includes(k)) chips();
+  });
+}
+function showShape(s){
+  const wall = s.orientation !== 'flat', corner = wall && !!s.corner;
+  $('flatRow').style.display = wall ? 'none' : '';
+  $('cornerRow').style.display = wall ? '' : 'none';
+  $('splitRow').style.display = corner ? '' : 'none';
+  $('facing').disabled = corner;
+  $('facingLabel').textContent = wall ? 'wall faces' : 'top points';
+  $('diagRow').style.display = wall && !corner && /east|west/.test(s.facing) && /north|south/.test(s.facing) ? '' : 'none';
+  for (const id of ['temp', 'floor', 'floor_depth']) $(id).disabled = !wall;
+}
+function fillFacings(list){ $('facing').innerHTML = list.map(f => `<option value="${f}">${f.replace(/(north|south)(east|west)/, '$1-$2')}</option>`).join(''); }
+
+// --- reset --------------------------------------------------------------------------------------
+function refreshResets(){ $('resetAll').disabled = !state || JSON.stringify(state.settings) === JSON.stringify(defaults); }
+$('resetAll').onclick = () => { if (!defaults) return; send(JSON.parse(JSON.stringify(defaults))); setControls(defaults); };
+
+// --- fonts ------------------------------------------------------------------------------------
+function fillFonts(fonts){
+  const cats = {}; for (const f of fonts) (cats[f.category] = cats[f.category] || []).push(f);
+  $('font').innerHTML = Object.entries(cats).map(([c, fs]) => `<optgroup label="${c}">` + fs.map(f => `<option>${f.name}</option>`).join('') + '</optgroup>').join('');
+}
+$('galleryBtn').onclick = () => { $('gallery').style.display = 'block'; $('galleryImg').src = '/api/fonts.png?text=' + encodeURIComponent(($('text').value || 'Chuck0mode').split('\n')[0].slice(0, 40)) + '&_=' + Date.now(); };
+$('galleryClose').onclick = () => { $('gallery').style.display = 'none'; };
+$('galleryImg').onclick = e => {
+  const img = e.currentTarget, n = state.fonts.length, cell = img.naturalHeight / n;
+  const i = Math.floor(e.offsetY * (img.naturalHeight / img.clientHeight) / cell);
+  const f = state.fonts[i]; if (!f) return; $('font').value = f.name; send({font: f.name}); $('gallery').style.display = 'none';
+};
+
+// --- pictures -----------------------------------------------------------------------------------
+async function sendFile(file){
+  if (!file) return; const r = new FileReader();
+  r.onload = async () => { $('image').value = '(uploading…)'; const res = await (await fetch('/api/image', {method:'POST', body: JSON.stringify({name: file.name, data: r.result})})).json(); $('image').value = res.path || res.error || ''; };
+  r.readAsDataURL(file);
+}
+$('file').onchange = e => sendFile(e.target.files[0]);
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); sendFile(e.dataTransfer.files[0]); };
+$('clearImg').onclick = () => { $('image').value = ''; send({image: ''}); };
+
+// --- block picker ---------------------------------------------------------------------------------
+const atlasByName = () => Object.fromEntries(atlasList.map(b => [b.name, b]));
+function chips(){
+  const by = atlasByName();
+  for (const c of document.querySelectorAll('.chip')) {
+    const v = ($(c.dataset.chip).value || '').split(/[,\s]+/)[0].split('*')[0]; const n = v ? (v.includes(':') ? v : 'minecraft:' + v) : '';
+    const b = by[n]; c.style.backgroundImage = b ? '' : 'none'; c.style.backgroundColor = b ? '' : '#222';
+    if (b) c.style.backgroundPosition = `-${(3*b.col+1)*18}px -${(3*b.row+1)*18}px`;
+  }
+}
+for (const b of document.querySelectorAll('button.pk')) b.onclick = () => {
+  pickTarget = pickTarget === b.dataset.pick ? null : b.dataset.pick;
+  for (const o of document.querySelectorAll('button.pk')) o.classList.toggle('on', o.dataset.pick === pickTarget);
+  $('pickMsg').textContent = pickTarget ? `click a block for "${$(pickTarget).previousElementSibling.previousElementSibling.textContent}"` : '';
+};
+function buildGrid(){
+  const g = $('grid'); g.innerHTML = '';
+  for (const b of atlasList) {
+    const d = document.createElement('div'); d.className = 'sw'; d.title = b.name.replace('minecraft:', ''); d.dataset.name = b.name;
+    d.style.backgroundPosition = `-${(3*b.col+1)*32}px -${(3*b.row+1)*32}px`;
+    d.onclick = ev => { if (!pickTarget) { $('pickMsg').textContent = 'press "pick" next to a block field first'; return; }
+      const inp = $(pickTarget), short = b.name.replace('minecraft:', '');
+      inp.value = ev.shiftKey && inp.value.trim() ? inp.value.trim() + ', ' + short : short;
+      send({[pickTarget]: inp.value}); chips(); };
+    g.appendChild(d);
+  }
+}
+$('search').oninput = () => { const q = $('search').value.toLowerCase(); for (const d of $('grid').children) d.style.display = d.dataset.name.includes(q) ? '' : 'none'; };
+
+// --- saved designs, report, export ------------------------------------------------------------------
+function renderSaved(s){
+  const key = JSON.stringify([s.saved, s.project]); if (key === savedKey) return; savedKey = key;
+  const list = $('projList'); list.innerHTML = '';
+  if (!s.saved.length) { list.innerHTML = '<div class="hint">nothing saved yet — name this design and press save</div>'; return; }
+  for (const p of s.saved) {
+    const cur = p.name === s.project, row = document.createElement('div'); row.className = 'row' + (cur ? ' cur' : '');
+    const n = document.createElement('span'); n.className = 'pn'; n.textContent = p.name;
+    const sub = document.createElement('span'); sub.className = 'hint'; sub.textContent = p.model; row.title = `saved ${p.modified}`;
+    const b = document.createElement('button'); b.className = 'sec'; b.textContent = cur ? 'current' : 'open'; b.disabled = cur;
+    b.onclick = async () => { $('projMsg').textContent = `opening ${p.name}…`; const r = await (await fetch('/api/project/open', {method:'POST', body: JSON.stringify({name: p.name})})).json(); $('projMsg').textContent = r.error || ''; };
+    row.append(n, sub, b); list.appendChild(row);
+  }
+}
+$('saveProj').onclick = async () => {
+  const name = $('projName').value.trim(); if (!name) { $('projMsg').textContent = 'give this design a name'; return; }
+  await flush();
+  const r = await (await fetch('/api/project/save', {method:'POST', body: JSON.stringify({name})})).json();
+  const q = /\s/.test(r.name || '') ? `"${r.name}"` : r.name;
+  $('projMsg').textContent = r.error || `saved “${r.name}” — reopen any time with: schemgen art-studio ${q}`;
+  if (!r.error) $('expName').value = r.name;
+};
+function renderReport(rows){
+  $('report').textContent = rows.map(r => r.name.padEnd(22) + ' ' + r.text).join('\n');
+}
+$('export').onclick = async () => { $('expMsg').textContent = 'exporting…'; await flush();
+  const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
+  const r = await (await fetch('/api/export', {method:'POST', body: JSON.stringify({name: $('expName').value.trim() || undefined, formats, install: $('install').checked})})).json();
+  $('expMsg').textContent = r.error || (`done → ${r.folder}` + (r.installed.length ? `\ncopied to Minecraft: ${r.installed.join(', ')}` : '')
+    + (r.install_warnings.length ? `\nNOT copied: ${r.install_warnings.join('; ')}` : '') + `\nreproduce with: schemgen art --config ${r.project}`); };
+$('install').onchange = () => { $('installDir').style.opacity = $('install').checked ? 1 : .4; };
+
+// --- polling ----------------------------------------------------------------------------------
+async function poll(){
+  try {
+    const s = await (await fetch('/api/state')).json(); state = s; if (s.defaults) defaults = s.defaults;
+    $('name').textContent = s.name; renderSaved(s); $('fontsDir').textContent = s.fonts_dir;
+    if (s.project !== lastProject) { lastProject = s.project; fitted = false; $('expName').value = s.project || s.name; $('projName').value = s.project || ''; }
+    if (!$('expName').value) $('expName').value = s.name;
+    $('installDir').textContent = '→ ' + s.install_dir;
+    $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · build ${(s.timings.build||0).toFixed(2)}s`);
+    $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
+    if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
+    if (!atlasList.length) { atlasList = s.atlas; buildGrid(); }
+    if (!fontsFilled) { fillFonts(s.fonts); fillFacings(s.facings); fontsFilled = true; }
+    if (!presetsFilled) { $('palette').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); presetsFilled = true; }
+    if (s.version !== version) {
+      version = s.version; setControls(s.settings);
+      const i = s.info || {}; $('sizeHint').textContent = i.size ? `design ${i.size[0]}×${i.size[1]}` + (i.text_size ? ` · text ${i.text_size[0]}×${i.text_size[1]}` : '') : '';
+      if (i.size) { $('split').max = i.size[0]; }
+      renderReport(s.report); $('warnings').textContent = (s.warnings || []).join('\n'); $('yaml').textContent = s.yaml; refreshResets();
+      await refetchBlocks();
+    }
+  } catch (e) { $('msg').textContent = 'server gone? ' + e; $('msg').className = 'err'; }
+  setTimeout(poll, state && state.busy ? 250 : 700);
+}
+poll();
+</script>
+<!--THREE_WATCHDOG--></body></html>

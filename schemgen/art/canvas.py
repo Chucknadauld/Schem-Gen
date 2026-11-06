@@ -1,0 +1,450 @@
+"""2-D design rasteriser for `schemgen art`: text and/or a picture → a `Canvas` (a grid of block
+names, 0 = air) with outline, shadow and background applied at block level.
+
+Text is drawn with Pillow at 8× the block size, (optionally squashed for diagonal walls and
+rotated 45° for diagonal floor art), then box-filtered down so every block holds its ink
+coverage; a block is ink when the coverage reaches `weight` (0.5 = faithful, lower = bolder).
+Outline and shadow are distance-based so corners come out round.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage
+
+from .._types import F32, I32, BoolArray
+from ..blockgrid import AIR
+from ..constants import namespace_block
+from . import pixelfont
+
+SUPERSAMPLE = 8
+PROBE_SIZE = 200
+ColourBlocks = Callable[[F32, BoolArray], np.ndarray]  # (H,W,4) colours, (H,W) mask → (H,W) names
+
+
+# -- block picks -------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class BlockPick:
+    """One block, or a weighted random mix: "stone*3, cobblestone" / {"stone": 3, "cobblestone": 1}."""
+
+    names: tuple[str, ...]
+    weights: tuple[float, ...]
+
+    @classmethod
+    def parse(cls, spec: Any) -> BlockPick | None:
+        items: list[tuple[str, float]] = []
+        if spec is None:
+            return None
+        if isinstance(spec, dict):
+            items = [(str(k), float(v)) for k, v in spec.items()]
+        elif isinstance(spec, list | tuple):
+            items = [(str(k), 1.0) for k in spec]
+        else:
+            for part in re.split(r"[,\s]+", str(spec).strip()):
+                if not part:
+                    continue
+                name, _, w = part.partition("*")
+                items.append((name, float(w) if w else 1.0))
+        items = [(namespace_block(n), w) for n, w in items if n and w > 0]
+        if not items:
+            return None
+        return cls(tuple(n for n, _ in items), tuple(w for _, w in items))
+
+    def choose(self, n: int, rng: np.random.Generator) -> np.ndarray:
+        names = np.array(self.names, dtype=object)
+        if len(names) == 1:
+            return np.repeat(names, n)
+        p = np.asarray(self.weights, dtype=np.float64)
+        return names[rng.choice(len(names), size=n, p=p / p.sum())]
+
+    def __str__(self) -> str:
+        return ", ".join(n if w == 1 else f"{n}*{w:g}" for n, w in zip(self.names, self.weights, strict=True))
+
+
+# -- rasterising -------------------------------------------------------------------------------------
+def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(path), size)
+
+
+def _draw_text(font: ImageFont.FreeTypeFont, lines: list[str], align: str, line_spacing: float,
+               letter_px: float) -> Image.Image:  # fmt: skip
+    """Lines of text as an 8-bit ink image cropped to the ink."""
+    ascent, descent = font.getmetrics()
+    line_h = max(1.0, (ascent + descent) * line_spacing)
+    widths = []
+    for line in lines:
+        if letter_px:
+            widths.append(sum(font.getlength(ch) for ch in line) + letter_px * max(0, len(line) - 1))
+        else:
+            widths.append(font.getlength(line))
+    margin = int(font.size) + 4
+    max_w = max(widths) if widths else 0
+    img = Image.new("L", (int(max_w) + 2 * margin, int(line_h * len(lines)) + 2 * margin), 0)
+    d = ImageDraw.Draw(img)
+    for i, (line, w) in enumerate(zip(lines, widths, strict=True)):
+        y = margin + i * line_h
+        x = margin + (0 if align == "left" else max_w - w if align == "right" else (max_w - w) / 2)
+        if not letter_px:
+            d.text((x, y), line, font=font, fill=255)
+            continue
+        for ch in line:
+            d.text((x, y), ch, font=font, fill=255)
+            x += font.getlength(ch) + letter_px
+    box = img.getbbox()
+    return img.crop(box) if box else Image.new("L", (1, 1), 0)
+
+
+def _coverage_mask(img: Image.Image, weight: float) -> BoolArray:
+    """Box-filter a SUPERSAMPLE-scale ink image down to blocks and threshold it, trimmed."""
+    ss = SUPERSAMPLE
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    h, w = arr.shape
+    hb, wb = math.ceil(h / ss), math.ceil(w / ss)
+    ph, pw = hb * ss - h, wb * ss - w
+    arr = np.pad(arr, ((ph // 2, ph - ph // 2), (pw // 2, pw - pw // 2)))
+    cov = arr.reshape(hb, ss, wb, ss).mean(axis=(1, 3))
+    mask: BoolArray = cov >= float(np.clip(weight, 0.02, 0.98))
+    return trim(mask)
+
+
+def trim(mask: BoolArray) -> BoolArray:
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.flatnonzero(mask.any(axis=0))
+    if not len(rows):
+        return np.zeros((0, 0), dtype=bool)
+    out: BoolArray = mask[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]
+    return out
+
+
+def _fit(img: Image.Image, height: int, squash: float, rotate45: bool, max_width: int,
+         resample: Image.Resampling) -> Image.Image:  # fmt: skip
+    """Scale an ink image so its ink is `height` blocks tall at SUPERSAMPLE resolution."""
+    ss = SUPERSAMPLE
+    target_h = max(1, height) * ss
+    w = max(1, round(img.width * target_h / max(1, img.height) * squash))
+    if max_width > 0:
+        w = min(w, max_width * ss)
+    out = img.resize((w, target_h), resample)
+    if rotate45:
+        out = out.rotate(-45, resample=Image.Resampling.BILINEAR, expand=True)
+        box = out.getbbox()
+        if box:
+            out = out.crop(box)
+    return out
+
+
+def text_mask(
+    text: str,
+    font_path: Path | None,
+    height: int,
+    *,
+    weight: float = 0.5,
+    align: str = "center",
+    line_spacing: float = 1.0,
+    letter_spacing: float = 0.0,
+    squash: float = 1.0,
+    rotate45: bool = False,
+    max_width: int = 0,
+) -> BoolArray:
+    """Ink mask (rows top→bottom, columns left→right) for `text` `height` blocks tall."""
+    lines = text.split("\n")
+    if font_path is None:  # built-in pixel font: integer scale, crisp
+        bitmap = pixelfont.render_text(text, align, line_gap=max(1, round(line_spacing)))
+        if bitmap.size == 0:
+            return np.zeros((0, 0), dtype=bool)
+        if letter_spacing:
+            bitmap = _space_pixel_text(text, align, int(line_spacing), int(round(letter_spacing)))
+        scale = max(1, height // bitmap.shape[0])
+        img = Image.fromarray((bitmap * 255).astype(np.uint8), "L")
+        img = img.resize(
+            (img.width * scale * SUPERSAMPLE, img.height * scale * SUPERSAMPLE), Image.Resampling.NEAREST
+        )
+        fitted = _fit(img, scale * bitmap.shape[0], squash, rotate45, max_width, Image.Resampling.NEAREST)
+        return _coverage_mask(fitted, weight)
+    probe = _draw_text(_font(font_path, PROBE_SIZE), lines, align, line_spacing, 0.0)
+    size = max(4, round(PROBE_SIZE * height * SUPERSAMPLE / max(1, probe.height)))
+    ink = _draw_text(_font(font_path, size), lines, align, line_spacing, letter_spacing * SUPERSAMPLE)
+    fitted = _fit(ink, height, squash, rotate45, max_width, Image.Resampling.BILINEAR)
+    return _coverage_mask(fitted, weight)
+
+
+def _space_pixel_text(text: str, align: str, line_gap: int, spacing: int) -> BoolArray:
+    lines: list[BoolArray] = []
+    for line in text.split("\n"):
+        parts: list[BoolArray] = []
+        for i, ch in enumerate(line):
+            g = pixelfont.glyph(ch)
+            if i:
+                parts.append(np.zeros((pixelfont.HEIGHT, max(0, pixelfont.GAP + spacing)), bool))
+            parts.append(np.zeros((pixelfont.HEIGHT, pixelfont.SPACE), bool) if g is None else g)
+        lines.append(np.concatenate(parts, axis=1) if parts else np.zeros((pixelfont.HEIGHT, 0), bool))
+    width = max(ln.shape[1] for ln in lines)
+    rows: list[BoolArray] = []
+    for i, ln in enumerate(lines):
+        if i:
+            rows.append(np.zeros((max(1, line_gap), width), bool))
+        pad = width - ln.shape[1]
+        left = 0 if align == "left" else pad if align == "right" else pad // 2
+        rows.append(np.pad(ln, ((0, 0), (left, pad - left))))
+    return np.concatenate(rows, axis=0)
+
+
+def image_layer(
+    path: str | Path,
+    height: int,
+    *,
+    mode: str = "colour",
+    threshold: float = 0.5,
+    invert: bool = False,
+    weight: float = 0.5,
+    squash: float = 1.0,
+    rotate45: bool = False,
+    max_width: int = 0,
+) -> tuple[BoolArray, F32 | None]:
+    """A picture `height` blocks tall: (mask, colours). `stencil` → ink where the picture is dark
+    (or light with `invert`), colours None; `colour` → mask = opaque pixels, colours (H,W,4)."""
+    img = Image.open(path).convert("RGBA")
+    box = img.getchannel("A").point(lambda a: 255 if a >= 128 else 0).getbbox()  # ignore transparent margins
+    if box is None:
+        raise ValueError(f"{path}: the picture is fully transparent")
+    img = img.crop(box)
+    if mode == "stencil":
+        up = img.width < height * 2  # tiny pixel-art sources stay blocky
+        fitted = _fit(img, height, squash, rotate45, max_width,
+                      Image.Resampling.NEAREST if up else Image.Resampling.LANCZOS)  # fmt: skip
+        arr = np.asarray(fitted, dtype=np.float32) / 255.0
+        lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
+        dark = lum >= threshold if invert else lum < threshold
+        ink = (dark & (arr[..., 3] >= 0.5)).astype(np.float32)
+        return _coverage_mask(Image.fromarray((ink * 255).astype(np.uint8), "L"), weight), None
+    if mode != "colour":
+        raise ValueError("image_mode must be 'colour' or 'stencil'")
+    w = max(1, round(img.width * height / max(1, img.height) * squash))
+    if max_width > 0:
+        w = min(w, max_width)
+    small = img.resize(
+        (w, max(1, height)), Image.Resampling.LANCZOS if img.width > w else Image.Resampling.NEAREST
+    )
+    if rotate45:
+        small = small.rotate(-45, resample=Image.Resampling.BILINEAR, expand=True)
+    arr = np.asarray(small, dtype=np.float32) / 255.0
+    mask = arr[..., 3] >= 0.5
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.flatnonzero(mask.any(axis=0))
+    if not len(rows):
+        return np.zeros((0, 0), dtype=bool), None
+    sl = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    colours: F32 = np.ascontiguousarray(arr[sl])
+    return np.ascontiguousarray(mask[sl]), colours
+
+
+# -- composition -------------------------------------------------------------------------------------
+@dataclass
+class Canvas:
+    cells: I32  # (H, W) rows top→bottom, columns left→right; 0 = air, else index into names
+    names: list[str]  # names[0] == AIR
+    info: dict[str, Any] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def height(self) -> int:
+        return int(self.cells.shape[0])
+
+    @property
+    def width(self) -> int:
+        return int(self.cells.shape[1])
+
+    @property
+    def count(self) -> int:
+        return int(np.count_nonzero(self.cells))
+
+
+def _paint(
+    cells: I32, names: list[str], mask: BoolArray, pick: BlockPick | None, rng: np.random.Generator
+) -> None:
+    n = int(mask.sum())
+    if pick is None or n == 0:
+        return
+    chosen = pick.choose(n, rng)
+    lookup = {name: i for i, name in enumerate(names)}
+    idx = np.empty(n, dtype=np.int32)
+    for name in set(chosen.tolist()):
+        if name not in lookup:
+            lookup[name] = len(names)
+            names.append(name)
+        idx[chosen == name] = lookup[name]
+    cells[mask] = idx
+
+
+def _shift(mask: BoolArray, dx: int, dy: int) -> BoolArray:
+    out = np.zeros_like(mask)
+    h, w = mask.shape
+    ys, yd = (slice(0, h - dy), slice(dy, h)) if dy >= 0 else (slice(-dy, h), slice(0, h + dy))
+    xs, xd = (slice(0, w - dx), slice(dx, w)) if dx >= 0 else (slice(-dx, w), slice(0, w + dx))
+    if (h - abs(dy)) > 0 and (w - abs(dx)) > 0:
+        out[yd, xd] = mask[ys, xs]
+    return out
+
+
+def compose(
+    art: Any,
+    *,
+    font_path: Path | None,
+    colour_blocks: ColourBlocks | None,
+    rng: np.random.Generator,
+    squash: float = 1.0,
+    rotate45: bool = False,
+    image_path: Path | None = None,
+) -> Canvas:
+    """Build the design described by an `ArtConfig`. `colour_blocks` turns picture colours into
+    block names (only needed for `image_mode: colour`)."""
+    names = [AIR]
+    warnings: list[str] = []
+    info: dict[str, Any] = {}
+    outline = BlockPick.parse(art.outline)
+    ow = int(art.outline_width) if outline else 0
+    outside = art.outline_mode != "inside"
+    inner_h = int(art.height) - (2 * ow if outside else 0)
+    if inner_h < 1:
+        raise ValueError(f"height {art.height} leaves no room inside a {ow}-block outline")
+    text = (art.text or "").strip("\n")
+    tmask: BoolArray | None = None
+    if text.strip():
+        tmask = text_mask(
+            text, font_path, inner_h, weight=float(art.weight), align=art.align,
+            line_spacing=float(art.line_spacing), letter_spacing=float(art.letter_spacing),
+            squash=squash, rotate45=rotate45, max_width=int(art.max_width),
+        )  # fmt: skip
+        info["text_size"] = [int(tmask.shape[1]), int(tmask.shape[0])]
+    imask: BoolArray | None = None
+    icol: F32 | None = None
+    if image_path is not None:
+        ih = int(art.image_size) or inner_h
+        imask, icol = image_layer(
+            image_path, ih, mode=art.image_mode, threshold=float(art.image_threshold),
+            invert=bool(art.image_invert), weight=float(art.weight), squash=squash, rotate45=rotate45,
+            max_width=int(art.max_width),
+        )  # fmt: skip
+        info["image_size"] = [int(imask.shape[1]), int(imask.shape[0])]
+    if tmask is None and imask is None:
+        raise ValueError("nothing to draw: give some text and/or a picture")
+
+    # -- lay the layers out on one canvas (both centred; the text may be offset) ----------------
+    layers: list[tuple[BoolArray, int, int]] = []  # mask, row offset, col offset
+    th, tw = tmask.shape if tmask is not None else (0, 0)
+    ih_, iw = imask.shape if imask is not None else (0, 0)
+    H0, W0 = max(th, ih_), max(tw, iw)
+    off = [int(x) for x in (list(art.text_offset) + [0, 0])[:2]]
+    t_r, t_c = (H0 - th) // 2 + off[1], (W0 - tw) // 2 + off[0]
+    i_r, i_c = (H0 - ih_) // 2, (W0 - iw) // 2
+    r0 = min(0, t_r if tmask is not None else 0, i_r if imask is not None else 0)
+    c0 = min(0, t_c if tmask is not None else 0, i_c if imask is not None else 0)
+    r1 = max(H0, t_r + th if tmask is not None else 0, i_r + ih_ if imask is not None else 0)
+    c1 = max(W0, t_c + tw if tmask is not None else 0, i_c + iw if imask is not None else 0)
+    H, W = r1 - r0, c1 - c0
+    ink = np.zeros((H, W), dtype=bool)
+    text_cells = np.zeros((H, W), dtype=bool)
+    colour_cells = np.zeros((H, W), dtype=bool)
+    colours = np.zeros((H, W, 4), dtype=np.float32)
+    if imask is not None:
+        sl = (slice(i_r - r0, i_r - r0 + ih_), slice(i_c - c0, i_c - c0 + iw))
+        ink[sl] |= imask
+        if icol is not None:
+            colour_cells[sl] |= imask
+            colours[sl][imask] = icol[imask]
+    if tmask is not None:
+        sl = (slice(t_r - r0, t_r - r0 + th), slice(t_c - c0, t_c - c0 + tw))
+        ink[sl] |= tmask
+        text_cells[sl] |= tmask
+    colour_cells &= ~text_cells
+    del layers
+
+    # -- block-level decoration -------------------------------------------------------------------
+    shadow = BlockPick.parse(art.shadow)
+    sdx, sdy = [int(x) for x in (list(art.shadow_offset) + [0, 0])[:2]] if shadow else (0, 0)
+    background = BlockPick.parse(art.background)
+    padding = max(0, int(art.padding)) if background else 0
+    pad = (ow if outside else 0) + max(abs(sdx), abs(sdy)) + padding
+    if pad:
+        ink = np.pad(ink, pad)
+        text_cells = np.pad(text_cells, pad)
+        colour_cells = np.pad(colour_cells, pad)
+        colours = np.pad(colours, ((pad, pad), (pad, pad), (0, 0)))
+    if ow > 0:
+        if outside:
+            grown = ndimage.distance_transform_edt(~ink) <= ow + 1e-6
+            fill, outline_cells = ink, grown & ~ink
+        else:
+            fill = ndimage.distance_transform_edt(ink) > ow
+            outline_cells = ink & ~fill
+            colour_cells &= fill
+            text_cells &= fill
+    else:
+        fill, outline_cells = ink, np.zeros_like(ink)
+    body = fill | outline_cells
+    shadow_cells = _shift(body, sdx, sdy) & ~body if shadow else np.zeros_like(body)
+    H, W = body.shape
+    cells = np.zeros((H, W), dtype=np.int32)
+    if background is not None:
+        content = body | shadow_cells
+        rows = np.flatnonzero(content.any(axis=1))
+        cols = np.flatnonzero(content.any(axis=0))
+        bg = np.zeros_like(body)
+        bg[
+            max(0, rows[0] - padding) : rows[-1] + 1 + padding,
+            max(0, cols[0] - padding) : cols[-1] + 1 + padding,
+        ] = True
+        _paint(cells, names, bg, background, rng)
+    _paint(cells, names, shadow_cells, shadow, rng)
+    _paint(cells, names, outline_cells, outline, rng)
+    fill_pick = BlockPick.parse(art.fill)
+    if fill_pick is None:
+        raise ValueError("fill block is empty")
+    plain_fill = fill & ~colour_cells
+    _paint(cells, names, plain_fill, fill_pick, rng)
+    if colour_cells.any():
+        if colour_blocks is None:
+            raise ValueError("image_mode 'colour' needs an atlas and palette")
+        picked = colour_blocks(colours, colour_cells)
+        lookup = {name: i for i, name in enumerate(names)}
+        for name in {str(n) for n in picked[colour_cells].tolist()}:
+            if name not in lookup:
+                lookup[name] = len(names)
+                names.append(name)
+        idx = np.vectorize(lambda n: lookup[str(n)], otypes=[np.int32])(picked[colour_cells])
+        cells[colour_cells] = idx
+    # drop empty border rows/columns (an inside outline or a text offset can leave some)
+    keep = cells != 0
+    rows = np.flatnonzero(keep.any(axis=1))
+    cols = np.flatnonzero(keep.any(axis=0))
+    if not len(rows):
+        raise ValueError("the design came out empty (try a lower weight or a bigger height)")
+    cells = np.ascontiguousarray(cells[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1])
+    info.update(size=[int(cells.shape[1]), int(cells.shape[0])], blocks=int(np.count_nonzero(cells)))
+    return Canvas(cells, names, info, warnings)
+
+
+def rotate_canvas(canvas: Canvas, quarter_turns_clockwise: int) -> Canvas:
+    k = int(quarter_turns_clockwise) % 4
+    if k == 0:
+        return canvas
+    return Canvas(
+        np.ascontiguousarray(np.rot90(canvas.cells, k=-k)),
+        canvas.names,
+        dict(canvas.info),
+        list(canvas.warnings),
+    )
+
+
+def mirror_canvas(canvas: Canvas) -> Canvas:
+    return Canvas(
+        np.ascontiguousarray(canvas.cells[:, ::-1]), canvas.names, dict(canvas.info), list(canvas.warnings)
+    )

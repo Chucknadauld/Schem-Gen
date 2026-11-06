@@ -568,6 +568,161 @@ def cmd_view(args: argparse.Namespace) -> int:
     return 0
 
 
+
+# -- art (flat text / picture designs) ------------------------------------------------------------------
+def _add_art_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("design")
+    g.add_argument("--font", help="bundled/system font name, a .ttf path, or 'pixel' (default Bangers)")
+    g.add_argument("--height", type=int, help="total height in blocks, outline included (default 69)")
+    g.add_argument("--max-width", type=int, help="squeeze the design to at most this many blocks wide")
+    g.add_argument("--weight", type=float, help="ink threshold 0.05-0.95; lower = bolder (default 0.5)")
+    g.add_argument("--align", choices=["left", "center", "right"], help="multi-line alignment")
+    g.add_argument("--line-spacing", type=float)
+    g.add_argument("--letter-spacing", type=float, help="blocks between letters (negative = tighter)")
+    g.add_argument("--image", metavar="PNG", help="a picture (alone, or behind the text)")
+    g.add_argument("--image-mode", choices=["colour", "stencil"], help="colour = palette blocks (default)")
+    g.add_argument("--image-threshold", type=float, help="stencil: darker than this is ink (default 0.5)")
+    g.add_argument("--image-invert", action="store_true", default=None, help="stencil: light pixels are ink")
+    g.add_argument("--image-size", type=int, help="picture height in blocks (default: same as --height)")
+    g.add_argument("--text-offset", metavar="X,Y", help="move the text over the picture (right, down)")
+    b = p.add_argument_group("blocks (a block, or a mix like 'stone*3,cobblestone')")
+    b.add_argument("--fill", help="letters / stencil ink (default white_concrete)")
+    b.add_argument("--outline", help="outline block; needs --outline-width")
+    b.add_argument("--outline-width", type=int)
+    b.add_argument("--outline-mode", choices=["outside", "inside"])
+    b.add_argument("--shadow", help="drop-shadow block")
+    b.add_argument("--shadow-offset", metavar="X,Y", help="shadow offset right,down (default 2,2)")
+    b.add_argument("--background", help="solid rectangle behind everything")
+    b.add_argument("--padding", type=int, help="extra background blocks around the design")
+    s = p.add_argument_group("shape")
+    s.add_argument("--orientation", choices=["wall", "flat"], help="wall (default) or floor/ceiling")
+    s.add_argument(
+        "--facing", help="n|ne|e|se|s|sw|w|nw: wall = which way the front faces; flat = where the top points"
+    )
+    s.add_argument("--view-from", choices=["above", "below"], help="flat: floor (above) or ceiling (below)")
+    s.add_argument("--no-diagonal-compensate", action="store_true", default=None,
+                   help="diagonal walls: do not squash the design by 1/√2")  # fmt: skip
+    s.add_argument("--depth", type=int, help="layers thick (default 1)")
+    s.add_argument("--back", help="block/mix for the layers behind the front (default: same)")
+    s.add_argument(
+        "--temp", help="wall: a full layer in front (printing behind the world border), e.g. netherrack"
+    )
+    s.add_argument("--floor", help="wall: a strip under the temp layer to stand on")
+    s.add_argument("--floor-depth", type=int, help="how far the floor strip reaches forward (default 2)")
+    s.add_argument("--corner", help="nw|ne|sw|se: wrap the design around that world-border corner")
+    s.add_argument("--split", type=int, help="corner: column where the second wall starts (default: middle)")
+
+
+def _pair(text: str | None) -> list[int] | None:
+    if text is None:
+        return None
+    parts = [int(x) for x in str(text).replace(";", ",").split(",") if x.strip()]
+    if len(parts) != 2:
+        raise ValueError(f"expected two numbers like 2,2 — got {text!r}")
+    return parts
+
+
+def art_config_from_args(args: argparse.Namespace) -> Config:
+    cfg = config_from_args(args)
+    cfg.input = None
+    a = cfg.art
+    if getattr(args, "text", None):
+        a.text = str(args.text)
+    for key in (
+        "font", "height", "max_width", "weight", "align", "line_spacing", "letter_spacing", "image",
+        "image_mode", "image_threshold", "image_invert", "image_size", "fill", "outline", "outline_width",
+        "outline_mode", "shadow", "background", "padding", "orientation", "facing", "view_from", "depth",
+        "back", "temp", "floor", "floor_depth", "corner", "split",
+    ):  # fmt: skip
+        _set(a, key, getattr(args, key, None))
+    if getattr(args, "no_diagonal_compensate", None):
+        a.diagonal_compensate = False
+    for key in ("text_offset", "shadow_offset"):
+        v = _pair(getattr(args, key, None))
+        if v is not None:
+            setattr(a, key, v)
+    return cfg
+
+
+def cmd_art(args: argparse.Namespace) -> int:
+    from .art import run
+    from .pipeline import summarize
+
+    cfg = art_config_from_args(args)
+    if args.dump_config:
+        print(cfg.dump_yaml(), end="")
+        return 0
+    if not cfg.art.text.strip() and not cfg.art.image:
+        print('art: give some text (schemgen art "Hello") and/or a picture (--image x.png)', file=sys.stderr)
+        return 2
+    result = run(cfg, progress=not args.quiet)
+    print(summarize(result))
+    return 0
+
+
+def cmd_fonts(args: argparse.Namespace) -> int:
+    from .art.fonts import catalogue, install_font, preview_sheet, resolve_font, user_fonts_dir
+
+    if args.action == "list":
+        fonts = catalogue(system=bool(args.system))
+        if args.category:
+            fonts = [f for f in fonts if f.category == args.category]
+        for f in fonts:
+            print(f"{f.name:32s} {f.category:9s} {f.source}")
+        print(f"\n{len(fonts)} fonts. Drop .ttf/.otf files into {user_fonts_dir()} to add your own;")
+        print("`schemgen fonts install NAME` fetches a Google Fonts family; --system adds this computer's.")
+        return 0
+    if args.action == "install":
+        if not args.names:
+            print("fonts install: give one or more Google Fonts family names", file=sys.stderr)
+            return 2
+        for name in args.names:
+            p = install_font(name)
+            print(f"installed {name} → {p}")
+        return 0
+    if args.action == "preview":
+        fonts = catalogue(system=bool(args.system))
+        if args.category:
+            fonts = [f for f in fonts if f.category == args.category]
+        if args.names:
+            fonts = [f for f in fonts if any(resolve_font(n) == f.path for n in args.names)]
+        sheet = preview_sheet(fonts, args.text or "Chuck0mode", size=args.size or 36)
+        out = Path(args.output[0]) if args.output else Path("out") / "fonts.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sheet.save(out)
+        print(f"{out}: {len(fonts)} fonts")
+        return 0
+    return 2
+
+
+def cmd_art_studio(args: argparse.Namespace) -> int:
+    from .art.studio import serve
+    from .studio import find_project, list_projects, projects_dir
+
+    if args.text and not Path(str(args.text)).expanduser().is_file():
+        project = find_project(args.text) if not getattr(args, "image", None) else None
+        if project is not None and "art" in (project.read_text() if project.is_file() else ""):
+            args.config = str(project)
+            args.text = None
+            cfg = art_config_from_args(args)
+            name = project.stem if project.parent == projects_dir() else None
+            serve(cfg, port=args.port, open_browser=False if args.no_open else None, project=name)
+            return 0
+    elif args.text is None and not args.image:
+        saved = [p for p in list_projects(kind="art")]
+        if saved:
+            print(f"Saved designs ({projects_dir()}):")
+            for p in saved:
+                print(f"  {p['name']:24s} {p['model']}  ({p['modified']})")
+            print('\nOpen one with: schemgen art-studio NAME, or start fresh: schemgen art-studio "Hi there"')
+            return 0
+    cfg = art_config_from_args(args)
+    if not cfg.art.text.strip() and not cfg.art.image:
+        cfg.art.text = "Chuck0mode"
+    serve(cfg, port=args.port, open_browser=False if args.no_open else None, project=None)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="schemgen", description="3D model → Minecraft schematic pipeline")
     parser.add_argument("--version", action="version", version=f"schemgen {__version__}")
@@ -657,6 +812,36 @@ def build_parser() -> argparse.ArgumentParser:
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_studio)
+
+
+    p = sub.add_parser("art", help="text in any font and/or a picture → a flat wall or floor design")
+    p.add_argument("text", nargs="?", help="the words (use \\n or a quoted newline for several lines)")
+    _add_art_args(p)
+    for add in (_add_assign_args, _add_export_args, _add_render_args):
+        add(p)
+    _add_common(p)
+    p.set_defaults(func=cmd_art)
+
+    p = sub.add_parser("fonts", help="list / install / preview fonts for `schemgen art`")
+    p.add_argument("action", choices=["list", "install", "preview"])
+    p.add_argument("names", nargs="*", help="install: Google Fonts family names; preview: only these fonts")
+    p.add_argument(
+        "--category", help="bold|graffiti|horror|retro|scifi|pixel|script|stencil|western|fancy|user|system"
+    )
+    p.add_argument("--system", action="store_true", help="include the fonts installed on this computer")
+    p.add_argument("--text", help="preview: sample text (default Chuck0mode)")
+    p.add_argument("--size", type=int, help="preview: pixel size (default 36)")
+    p.add_argument("-o", "--output", action="append", help="preview: PNG path (default out/fonts.png)")
+    p.set_defaults(func=cmd_fonts)
+
+    p = sub.add_parser("art-studio", help="live design editor in the browser for `schemgen art`")
+    p.add_argument("text", nargs="?", help="the words, or a saved design name; omit to list saved designs")
+    p.add_argument("--port", type=int)
+    p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
+    _add_art_args(p)
+    _add_assign_args(p)
+    _add_common(p)
+    p.set_defaults(func=cmd_art_studio)
 
     p = sub.add_parser("config", help="user settings file: init | show | path")
     p.add_argument("action", choices=["init", "show", "path"])

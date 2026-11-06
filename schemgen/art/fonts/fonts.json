@@ -1,0 +1,638 @@
+[
+ {
+  "name": "Anton",
+  "file": "anton.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bebas Neue",
+  "file": "bebasneue.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Archivo Black",
+  "file": "archivoblack.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Oswald",
+  "file": "oswald.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Teko",
+  "file": "teko.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Mono One",
+  "file": "rubikmonoone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Black Ops One",
+  "file": "blackopsone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bungee",
+  "file": "bungee.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Righteous",
+  "file": "righteous.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Passion One",
+  "file": "passionone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Alfa Slab One",
+  "file": "alfaslabone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Ultra",
+  "file": "ultra.ttf",
+  "category": "bold",
+  "license": "Apache-2.0"
+ },
+ {
+  "name": "Bowlby One",
+  "file": "bowlbyone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Titan One",
+  "file": "titanone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Lilita One",
+  "file": "lilitaone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Luckiest Guy",
+  "file": "luckiestguy.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bangers",
+  "file": "bangers.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Fredoka",
+  "file": "fredoka.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Chewy",
+  "file": "chewy.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Poetsen One",
+  "file": "poetsenone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Sonsie One",
+  "file": "sonsieone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Nerko One",
+  "file": "nerkoone.ttf",
+  "category": "bold",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Permanent Marker",
+  "file": "permanentmarker.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rock Salt",
+  "file": "rocksalt.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Sedgwick Ave Display",
+  "file": "sedgwickavedisplay.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Wallpoet",
+  "file": "wallpoet.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Spray Paint",
+  "file": "rubikspraypaint.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Wet Paint",
+  "file": "rubikwetpaint.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Marker Hatch",
+  "file": "rubikmarkerhatch.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Distressed",
+  "file": "rubikdistressed.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Scribble",
+  "file": "rubikscribble.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Beastly",
+  "file": "rubikbeastly.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Burned",
+  "file": "rubikburned.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Puddles",
+  "file": "rubikpuddles.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Vinyl",
+  "file": "rubikvinyl.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Bubbles",
+  "file": "rubikbubbles.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Iso",
+  "file": "rubikiso.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Maze",
+  "file": "rubikmaze.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Storm",
+  "file": "rubikstorm.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Moonrocks",
+  "file": "rubikmoonrocks.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Gemstones",
+  "file": "rubikgemstones.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Broken Fax",
+  "file": "rubikbrokenfax.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rubik Glitch",
+  "file": "rubikglitch.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Protest Revolution",
+  "file": "protestrevolution.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Protest Guerrilla",
+  "file": "protestguerrilla.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Protest Riot",
+  "file": "protestriot.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Protest Strike",
+  "file": "proteststrike.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Kablammo",
+  "file": "kablammo.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Lacquer",
+  "file": "lacquer.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Akronim",
+  "file": "akronim.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Freckle Face",
+  "file": "freckleface.ttf",
+  "category": "graffiti",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Creepster",
+  "file": "creepster.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Nosifer",
+  "file": "nosifer.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Eater",
+  "file": "eater.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Metal Mania",
+  "file": "metalmania.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Butcherman",
+  "file": "butcherman.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Frijole",
+  "file": "frijole.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Jolly Lodger",
+  "file": "jollylodger.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Mystery Quest",
+  "file": "mysteryquest.ttf",
+  "category": "horror",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Monoton",
+  "file": "monoton.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Faster One",
+  "file": "fasterone.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bungee Shade",
+  "file": "bungeeshade.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bungee Outline",
+  "file": "bungeeoutline.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bungee Inline",
+  "file": "bungeeinline.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Vast Shadow",
+  "file": "vastshadow.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Diplomata",
+  "file": "diplomata.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Fascinate",
+  "file": "fascinate.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Fascinate Inline",
+  "file": "fascinateinline.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Londrina Outline",
+  "file": "londrinaoutline.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Londrina Shadow",
+  "file": "londrinashadow.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Londrina Sketch",
+  "file": "londrinasketch.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Emblema One",
+  "file": "emblemaone.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Bigshot One",
+  "file": "bigshotone.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Plaster",
+  "file": "plaster.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Ribeye",
+  "file": "ribeye.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Ribeye Marrow",
+  "file": "ribeyemarrow.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Flavors",
+  "file": "flavors.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Original Surfer",
+  "file": "originalsurfer.ttf",
+  "category": "retro",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Orbitron",
+  "file": "orbitron.ttf",
+  "category": "scifi",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Audiowide",
+  "file": "audiowide.ttf",
+  "category": "scifi",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Zen Dots",
+  "file": "zendots.ttf",
+  "category": "scifi",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Tourney",
+  "file": "tourney.ttf",
+  "category": "scifi",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Sixtyfour",
+  "file": "sixtyfour.ttf",
+  "category": "scifi",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Press Start 2P",
+  "file": "pressstart2p.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Pixelify Sans",
+  "file": "pixelifysans.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Silkscreen",
+  "file": "silkscreen.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "VT323",
+  "file": "vt323.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Jersey 10",
+  "file": "jersey10.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Tiny5",
+  "file": "tiny5.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Micro 5",
+  "file": "micro5.ttf",
+  "category": "pixel",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Pacifico",
+  "file": "pacifico.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Lobster",
+  "file": "lobster.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Kaushan Script",
+  "file": "kaushanscript.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Dancing Script",
+  "file": "dancingscript.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Satisfy",
+  "file": "satisfy.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Caveat",
+  "file": "caveat.ttf",
+  "category": "script",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Stardos Stencil",
+  "file": "stardosstencil.ttf",
+  "category": "stencil",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Allerta Stencil",
+  "file": "allertastencil.ttf",
+  "category": "stencil",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Saira Stencil One",
+  "file": "sairastencilone.ttf",
+  "category": "stencil",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Big Shoulders Stencil Text",
+  "file": "bigshouldersstenciltext.ttf",
+  "category": "stencil",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Rye",
+  "file": "rye.ttf",
+  "category": "western",
+  "license": "Apache-2.0"
+ },
+ {
+  "name": "Ewert",
+  "file": "ewert.ttf",
+  "category": "western",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Smokum",
+  "file": "smokum.ttf",
+  "category": "western",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Sancreek",
+  "file": "sancreek.ttf",
+  "category": "western",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Cinzel Decorative",
+  "file": "cinzeldecorative.ttf",
+  "category": "fancy",
+  "license": "OFL-1.1"
+ },
+ {
+  "name": "Shojumaru",
+  "file": "shojumaru.ttf",
+  "category": "fancy",
+  "license": "OFL-1.1"
+ }
+]

@@ -87,6 +87,46 @@ class RenderConfig:
 
 
 @dataclass
+class ArtConfig:
+    """`schemgen art`: flat text / picture designs (see schemgen/art/__init__.py for the meaning
+    of every field)."""
+
+    text: str = ""
+    font: str = "Bangers"
+    align: str = "center"  # left | center | right (multi-line text)
+    line_spacing: float = 1.0
+    letter_spacing: int = 0  # blocks between letters (negative = tighter)
+    weight: float = 0.5  # ink threshold 0.05–0.95: lower = bolder letters
+    text_offset: list[int] = field(default_factory=lambda: [0, 0])  # text over an image: right, down
+    image: str | None = None
+    image_mode: str = "colour"  # colour (blocks from the palette) | stencil (fill/outline blocks)
+    image_threshold: float = 0.5  # stencil: pixels darker than this are ink
+    image_invert: bool = False
+    image_size: int = 0  # stencil/colour image height in blocks (0 = same as height)
+    height: int = 69  # total design height in blocks, outline included
+    max_width: int = 0  # 0 = free; else the text is squeezed to fit
+    fill: str = "minecraft:white_concrete"  # block, or a mix: "stone*3, cobblestone"
+    outline: str = ""  # block/mix; empty = no outline
+    outline_width: int = 0
+    outline_mode: str = "outside"  # outside (grows the letters) | inside (eats into them)
+    shadow: str = ""
+    shadow_offset: list[int] = field(default_factory=lambda: [2, 2])  # right, down (blocks)
+    background: str = ""  # block/mix behind everything (a solid rectangle)
+    padding: int = 0  # extra background blocks around the design
+    orientation: str = "wall"  # wall (vertical) | flat (floor / ceiling)
+    facing: str = "north"  # wall: the way the wall faces (toward the viewer); flat: where the top points
+    view_from: str = "above"  # flat only: above (floor) | below (ceiling, mirrored so it reads right)
+    diagonal_compensate: bool = True  # diagonal walls: squash by 1/√2 so letters look right head-on
+    depth: int = 1  # layers (1 = a single sheet)
+    back: str = ""  # block/mix for the layers behind the front one; empty = same blocks
+    temp: str = ""  # wall: a full layer in front of the design (printing behind a world border)
+    floor: str = ""  # wall: a strip under the temp layer to stand on
+    floor_depth: int = 2  # how far the floor strip reaches toward the viewer
+    corner: str = ""  # nw | ne | sw | se: wrap the design around that world-border corner
+    split: int = -1  # corner: column where the second wall starts (-1 = middle)
+
+
+@dataclass
 class StudioConfig:
     port: int = 8766
     open_browser: bool = True
@@ -110,6 +150,7 @@ class Config:
     cache: bool = False
     palettes_dir: str | None = None  # user palettes (also searched by --palette NAME)
     studio: StudioConfig = field(default_factory=StudioConfig)
+    art: ArtConfig = field(default_factory=ArtConfig)
     base_dir: str | None = None  # directory config-relative paths resolve against
 
     # -- serialisation ---------------------------------------------------------------------
@@ -171,6 +212,7 @@ def _nested_dataclass(ftype: Any) -> type[Any] | None:
         "ExportConfig": ExportConfig,
         "RenderConfig": RenderConfig,
         "StudioConfig": StudioConfig,
+        "ArtConfig": ArtConfig,
     }
     if isinstance(ftype, str):
         return mapping.get(ftype)

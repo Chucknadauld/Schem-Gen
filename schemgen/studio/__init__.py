@@ -18,7 +18,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
@@ -255,7 +255,8 @@ def project_model(cfg: Config, project: Path) -> Path:
     return p
 
 
-def list_projects() -> list[dict[str, Any]]:
+def list_projects(kind: str = "model") -> list[dict[str, Any]]:
+    """Saved projects of one kind: `model` (3D models) or `art` (flat designs)."""
     import yaml
 
     out = []
@@ -265,11 +266,15 @@ def list_projects() -> list[dict[str, Any]]:
             data = yaml.safe_load(f.read_text()) or {}
         except Exception:  # noqa: BLE001 — a broken file still shows up, by name
             data = {}
+        is_art = "art" in data
+        if is_art != (kind == "art"):
+            continue
         v = data.get("voxelise") or {}
+        art = data.get("art") or {}
         out.append(
             {
                 "name": f.stem,
-                "model": str(data.get("input") or "?"),
+                "model": str(data.get("input") or (art.get("text") or art.get("image") or "?")),
                 "size": v.get("size"),
                 "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime)),
                 "path": str(f),
@@ -705,17 +710,20 @@ def make_server(session: StudioSession, port: int = 8766, host: str = "127.0.0.1
     return ThreadingHTTPServer((host, port), handler)
 
 
-def _bind(session: StudioSession, explicit: int | None, default: int, tries: int = 50) -> ThreadingHTTPServer:
+def _bind(
+    session: Any, explicit: int | None, default: int, tries: int = 50, factory: Any = None
+) -> ThreadingHTTPServer:
     """An explicit `--port` must be free; the configured default moves up to the next free port,
     so several studios can run side by side (one per model or per variant)."""
+    factory = factory or make_server
     if explicit is not None:
-        return make_server(session, explicit)
+        return cast(ThreadingHTTPServer, factory(session, explicit))
     for port in range(default, default + tries):
         try:
-            return make_server(session, port)
+            return cast(ThreadingHTTPServer, factory(session, port))
         except OSError:
             continue
-    return make_server(session, 0)  # any free port
+    return cast(ThreadingHTTPServer, factory(session, 0))  # any free port
 
 
 def serve(
