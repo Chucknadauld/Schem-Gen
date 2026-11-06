@@ -11,11 +11,12 @@ from schemgen.palette import list_presets, palette_from_counts, resolve_palette
 
 
 def test_atlas_loads_vanilla(atlas):
-    assert len(atlas) == 358  # v1's 352 cubes + the bundled extras (anvils, enchanting table, …)
-    assert atlas.colours.shape == (358, 4)
-    assert atlas.face_colours.shape == (358, 6, 4)
-    assert atlas.face_std.shape == (358, 6)
+    assert len(atlas) == 359  # v1's 352 cubes + the bundled extras (anvils, enchanting table, …)
+    assert atlas.colours.shape == (359, 4)
+    assert atlas.face_colours.shape == (359, 6, 4)
+    assert atlas.face_std.shape == (359, 6)
     extras = ("anvil", "chipped_anvil", "damaged_anvil", "enchanting_table", "respawn_anchor", "heavy_core")
+    extras += ("ender_chest",)
     assert all(atlas.has(f"minecraft:{x}") for x in extras)
     assert FACE_NAMES == ("up", "down", "north", "east", "south", "west")
     i = atlas.index["minecraft:white_concrete"]

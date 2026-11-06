@@ -74,9 +74,17 @@ def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(path), size)
 
 
-def _draw_text(font: ImageFont.FreeTypeFont, lines: list[str], align: str, line_spacing: float,
-               letter_px: float) -> Image.Image:  # fmt: skip
-    """Lines of text as an 8-bit ink image cropped to the ink."""
+def _draw_text(
+    font: ImageFont.FreeTypeFont,
+    lines: list[str],
+    align: str,
+    line_spacing: float,
+    letter_px: float,
+    ids: bool = False,
+) -> tuple[Image.Image, Image.Image | None]:
+    """Lines of text as an 8-bit ink image cropped to the ink, plus (with `ids`) an image of the
+    same size whose pixels hold the 1-based index of the visible character they belong to
+    (0 = none, capped at 255), drawn without anti-aliasing."""
     ascent, descent = font.getmetrics()
     line_h = max(1.0, (ascent + descent) * line_spacing)
     widths = []
@@ -87,23 +95,37 @@ def _draw_text(font: ImageFont.FreeTypeFont, lines: list[str], align: str, line_
             widths.append(font.getlength(line))
     margin = int(font.size) + 4
     max_w = max(widths) if widths else 0
-    img = Image.new("L", (int(max_w) + 2 * margin, int(line_h * len(lines)) + 2 * margin), 0)
+    size = (int(max_w) + 2 * margin, int(line_h * len(lines)) + 2 * margin)
+    img = Image.new("L", size, 0)
     d = ImageDraw.Draw(img)
+    id_img = Image.new("L", size, 0) if ids else None
+    k = 0
     for i, (line, w) in enumerate(zip(lines, widths, strict=True)):
         y = margin + i * line_h
-        x = margin + (0 if align == "left" else max_w - w if align == "right" else (max_w - w) / 2)
+        x0 = margin + (0 if align == "left" else max_w - w if align == "right" else (max_w - w) / 2)
         if not letter_px:
-            d.text((x, y), line, font=font, fill=255)
-            continue
-        for ch in line:
-            d.text((x, y), ch, font=font, fill=255)
-            x += font.getlength(ch) + letter_px
+            d.text((x0, y), line, font=font, fill=255)
+        for j, ch in enumerate(line):
+            # the whole line is drawn in one go (kerning); each character's own position is the
+            # advance of the prefix, which matches the line layout closely
+            x = x0 + (font.getlength(line[:j]) if not letter_px else sum(font.getlength(c) for c in line[:j]))
+            x += letter_px * j
+            if letter_px:
+                d.text((x, y), ch, font=font, fill=255)
+            if id_img is not None and not ch.isspace():
+                k += 1
+                bm = Image.new("1", size, 0)
+                ImageDraw.Draw(bm).text((x, y), ch, font=font, fill=1)
+                id_img.paste(min(k, 255), mask=bm)
     box = img.getbbox()
-    return img.crop(box) if box else Image.new("L", (1, 1), 0)
+    if not box:
+        return Image.new("L", (1, 1), 0), (Image.new("L", (1, 1), 0) if ids else None)
+    return img.crop(box), (id_img.crop(box) if id_img is not None else None)
 
 
-def _coverage_mask(img: Image.Image, weight: float) -> BoolArray:
-    """Box-filter a SUPERSAMPLE-scale ink image down to blocks and threshold it, trimmed."""
+def _coverage_mask(img: Image.Image, weight: float) -> tuple[BoolArray, tuple[slice, slice]]:
+    """Box-filter a SUPERSAMPLE-scale ink image down to blocks and threshold it; returns the mask
+    trimmed to its ink and the trim box (so a matching id map can be cut the same way)."""
     ss = SUPERSAMPLE
     arr = np.asarray(img, dtype=np.float32) / 255.0
     h, w = arr.shape
@@ -112,7 +134,36 @@ def _coverage_mask(img: Image.Image, weight: float) -> BoolArray:
     arr = np.pad(arr, ((ph // 2, ph - ph // 2), (pw // 2, pw - pw // 2)))
     cov = arr.reshape(hb, ss, wb, ss).mean(axis=(1, 3))
     mask: BoolArray = cov >= float(np.clip(weight, 0.02, 0.98))
-    return trim(mask)
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.flatnonzero(mask.any(axis=0))
+    if not len(rows):
+        return np.zeros((0, 0), dtype=bool), (slice(0, 0), slice(0, 0))
+    box = (slice(rows[0], rows[-1] + 1), slice(cols[0], cols[-1] + 1))
+    out: BoolArray = mask[box]
+    return out, box
+
+
+def _block_ids(id_img: Image.Image, mask: BoolArray, box: tuple[slice, slice]) -> I32:
+    """Character ids per block for a SUPERSAMPLE-scale id image laid out like the ink image:
+    the most common non-zero id in each block, and the nearest letter for ink blocks that got
+    none (edges)."""
+    ss = SUPERSAMPLE
+    arr = np.asarray(id_img, dtype=np.int32)
+    h, w = arr.shape
+    hb, wb = math.ceil(h / ss), math.ceil(w / ss)
+    ph, pw = hb * ss - h, wb * ss - w
+    arr = np.pad(arr, ((ph // 2, ph - ph // 2), (pw // 2, pw - pw // 2)))
+    tiles = arr.reshape(hb, ss, wb, ss).transpose(0, 2, 1, 3).reshape(hb, wb, ss * ss)
+    counts = np.apply_along_axis(lambda v: np.bincount(v, minlength=256), 2, tiles)  # (hb, wb, 256)
+    counts[..., 0] = 0
+    ids: I32 = counts.argmax(axis=2).astype(np.int32)[box]
+    ids = np.ascontiguousarray(ids)
+    holes = mask & (ids == 0)
+    if holes.any() and (ids != 0).any():
+        _d, (ri, ci) = ndimage.distance_transform_edt(ids == 0, return_indices=True)
+        ids[holes] = ids[ri[holes], ci[holes]]
+    ids[~mask] = 0
+    return ids
 
 
 def trim(mask: BoolArray) -> BoolArray:
@@ -165,56 +216,83 @@ def text_mask(
     letter_spacing: float = 0.0,
     squash: float = 1.0,
     rotate45: bool = False,
-) -> BoolArray:
-    """Ink mask (rows top→bottom, columns left→right) for `text`, sized by `height` and/or
-    `width` in blocks (see `target_size`)."""
+) -> tuple[BoolArray, I32]:
+    """(ink mask, character ids) for `text`, sized by `height` and/or `width` in blocks (see
+    `target_size`). Rows run top→bottom, columns left→right; ids are 1-based over the visible
+    characters (spaces skipped), 0 outside the ink."""
     lines = text.split("\n")
     if font_path is None:  # built-in pixel font: integer scale when one size is given, crisp
-        bitmap = pixelfont.render_text(text, align, line_gap=max(1, round(line_spacing)))
+        bitmap, pid = _pixel_text(text, align, max(1, round(line_spacing)), int(round(letter_spacing)))
         if bitmap.size == 0:
-            return np.zeros((0, 0), dtype=bool)
-        if letter_spacing:
-            bitmap = _space_pixel_text(text, align, int(line_spacing), int(round(letter_spacing)))
+            return np.zeros((0, 0), dtype=bool), np.zeros((0, 0), dtype=np.int32)
         bh, bw = bitmap.shape
         img = Image.fromarray((bitmap * 255).astype(np.uint8), "L")
+        pid_img = Image.fromarray(np.clip(pid, 0, 255).astype(np.uint8), "L")
         if width and height:
             tw, th = int(width), int(height)
         elif width:
             tw, th = int(width) // bw * bw or bw, None
         else:
             tw, th = None, int(height or bh) // bh * bh or bh
-        img = img.resize((bw * SUPERSAMPLE, bh * SUPERSAMPLE), Image.Resampling.NEAREST)
-        fitted = _fit(img, tw, th, squash, rotate45, Image.Resampling.NEAREST)
-        return _coverage_mask(fitted, weight)
-    probe = _draw_text(_font(font_path, PROBE_SIZE), lines, align, line_spacing, 0.0)
+        nearest = Image.Resampling.NEAREST
+        img = img.resize((bw * SUPERSAMPLE, bh * SUPERSAMPLE), nearest)
+        pid_img = pid_img.resize((bw * SUPERSAMPLE, bh * SUPERSAMPLE), nearest)
+        fitted = _fit(img, tw, th, squash, rotate45, nearest)
+        fitted_ids = _fit(pid_img, tw, th, squash, rotate45, nearest)
+        mask, box = _coverage_mask(fitted, weight)
+        return mask, _block_ids(fitted_ids, mask, box)
+    probe, _ = _draw_text(_font(font_path, PROBE_SIZE), lines, align, line_spacing, 0.0)
     tw, th = target_size(probe.width, probe.height, width, height, squash)
     size = max(4, round(PROBE_SIZE * th * SUPERSAMPLE / max(1, probe.height)))
-    ink = _draw_text(_font(font_path, size), lines, align, line_spacing, letter_spacing * SUPERSAMPLE)
+    ink, id_img = _draw_text(
+        _font(font_path, size), lines, align, line_spacing, letter_spacing * SUPERSAMPLE, ids=True
+    )
+    assert id_img is not None  # ids=True
     # letter spacing changes the aspect ratio, so keep the driving dimension and let the other follow
-    fitted = _fit(ink, tw if width else None, th if (height or not width) else None, squash, rotate45,
-                  Image.Resampling.BILINEAR)  # fmt: skip
-    return _coverage_mask(fitted, weight)
+    fw, fh = (tw if width else None), (th if (height or not width) else None)
+    fitted = _fit(ink, fw, fh, squash, rotate45, Image.Resampling.BILINEAR)
+    fitted_ids = _fit(id_img, fw, fh, squash, rotate45, Image.Resampling.NEAREST)
+    mask, box = _coverage_mask(fitted, weight)
+    return mask, _block_ids(fitted_ids, mask, box)
 
 
-def _space_pixel_text(text: str, align: str, line_gap: int, spacing: int) -> BoolArray:
-    lines: list[BoolArray] = []
+def _pixel_text(text: str, align: str, line_gap: int, spacing: int) -> tuple[BoolArray, I32]:
+    """Built-in 5×7 font at native size: (bitmap, character ids)."""
+    lines: list[tuple[BoolArray, I32]] = []
+    k = 0
     for line in text.split("\n"):
         parts: list[BoolArray] = []
+        idparts: list[I32] = []
         for i, ch in enumerate(line):
             g = pixelfont.glyph(ch)
             if i:
-                parts.append(np.zeros((pixelfont.HEIGHT, max(0, pixelfont.GAP + spacing)), bool))
-            parts.append(np.zeros((pixelfont.HEIGHT, pixelfont.SPACE), bool) if g is None else g)
-        lines.append(np.concatenate(parts, axis=1) if parts else np.zeros((pixelfont.HEIGHT, 0), bool))
-    width = max(ln.shape[1] for ln in lines)
+                gap = np.zeros((pixelfont.HEIGHT, max(0, pixelfont.GAP + spacing)), bool)
+                parts.append(gap)
+                idparts.append(gap.astype(np.int32))
+            if g is None:
+                sp = np.zeros((pixelfont.HEIGHT, pixelfont.SPACE), bool)
+                parts.append(sp)
+                idparts.append(sp.astype(np.int32))
+            else:
+                k += 1
+                parts.append(g)
+                idparts.append(g.astype(np.int32) * k)
+        if parts:
+            lines.append((np.concatenate(parts, axis=1), np.concatenate(idparts, axis=1)))
+        else:
+            lines.append((np.zeros((pixelfont.HEIGHT, 0), bool), np.zeros((pixelfont.HEIGHT, 0), np.int32)))
+    width = max(ln.shape[1] for ln, _ in lines)
     rows: list[BoolArray] = []
-    for i, ln in enumerate(lines):
+    idrows: list[I32] = []
+    for i, (ln, ids) in enumerate(lines):
         if i:
             rows.append(np.zeros((max(1, line_gap), width), bool))
+            idrows.append(np.zeros((max(1, line_gap), width), np.int32))
         pad = width - ln.shape[1]
         left = 0 if align == "left" else pad if align == "right" else pad // 2
         rows.append(np.pad(ln, ((0, 0), (left, pad - left))))
-    return np.concatenate(rows, axis=0)
+        idrows.append(np.pad(ids, ((0, 0), (left, pad - left))))
+    return np.concatenate(rows, axis=0), np.concatenate(idrows, axis=0)
 
 
 def image_layer(
@@ -245,7 +323,7 @@ def image_layer(
         lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
         dark = lum >= threshold if invert else lum < threshold
         ink = (dark & (arr[..., 3] >= 0.5)).astype(np.float32)
-        return _coverage_mask(Image.fromarray((ink * 255).astype(np.uint8), "L"), weight), None
+        return _coverage_mask(Image.fromarray((ink * 255).astype(np.uint8), "L"), weight)[0], None
     if mode != "colour":
         raise ValueError("image_mode must be 'colour' or 'stencil'")
     small = img.resize((w, h), Image.Resampling.LANCZOS if img.width > w else Image.Resampling.NEAREST)
@@ -337,8 +415,9 @@ def compose(
         raise ValueError(f"the size leaves no room inside a {ow}-block outline")
     text = (art.text or "").strip("\n")
     tmask: BoolArray | None = None
+    tids: I32 | None = None
     if text.strip():
-        tmask = text_mask(
+        tmask, tids = text_mask(
             text, font_path, want_h, width=want_w, weight=float(art.weight), align=art.align,
             line_spacing=float(art.line_spacing), letter_spacing=float(art.letter_spacing),
             squash=squash, rotate45=rotate45,
@@ -376,6 +455,7 @@ def compose(
     H, W = r1 - r0, c1 - c0
     ink = np.zeros((H, W), dtype=bool)
     text_cells = np.zeros((H, W), dtype=bool)
+    text_ids = np.zeros((H, W), dtype=np.int32)
     colour_cells = np.zeros((H, W), dtype=bool)
     colours = np.zeros((H, W, 4), dtype=np.float32)
     if imask is not None:
@@ -388,6 +468,8 @@ def compose(
         sl = (slice(t_r - r0, t_r - r0 + th), slice(t_c - c0, t_c - c0 + tw))
         ink[sl] |= tmask
         text_cells[sl] |= tmask
+        if tids is not None:
+            text_ids[sl][tmask] = tids[tmask]
     colour_cells &= ~text_cells
     del layers
 
@@ -400,6 +482,7 @@ def compose(
     if pad:
         ink = np.pad(ink, pad)
         text_cells = np.pad(text_cells, pad)
+        text_ids = np.pad(text_ids, pad)
         colour_cells = np.pad(colour_cells, pad)
         colours = np.pad(colours, ((pad, pad), (pad, pad), (0, 0)))
     if ow > 0:
@@ -428,12 +511,25 @@ def compose(
         ] = True
         _paint(cells, names, bg, background, rng)
     _paint(cells, names, shadow_cells, shadow, rng)
-    _paint(cells, names, outline_cells, outline, rng)
     fill_pick = BlockPick.parse(art.fill)
     if fill_pick is None:
         raise ValueError("fill block is empty")
     plain_fill = fill & ~colour_cells
-    _paint(cells, names, plain_fill, fill_pick, rng)
+    letter_fills = _letter_picks(getattr(art, "letter_blocks", None))
+    letter_outlines = _letter_picks(getattr(art, "letter_outlines", None))
+    if (letter_fills or letter_outlines) and text_ids.any():
+        # outline blocks belong to the letter whose ink is nearest
+        _d, (ri, ci) = ndimage.distance_transform_edt(~ink, return_indices=True)
+        near_ids = text_ids[ri, ci]
+        near_ids[~text_cells[ri, ci]] = 0  # nearest ink is a picture, not a letter
+    else:
+        near_ids = np.zeros_like(text_ids)
+    _paint(cells, names, outline_cells & (near_ids == 0), outline, rng)
+    _paint(cells, names, plain_fill & (text_ids == 0), fill_pick, rng)
+    for k in np.unique(text_ids[text_ids != 0]).tolist():
+        _paint(cells, names, plain_fill & (text_ids == k), _cycle(letter_fills, k) or fill_pick, rng)
+    for k in np.unique(near_ids[near_ids != 0]).tolist():
+        _paint(cells, names, outline_cells & (near_ids == k), _cycle(letter_outlines, k) or outline, rng)
     if colour_cells.any():
         if colour_blocks is None:
             raise ValueError("image_mode 'colour' needs an atlas and palette")
@@ -454,6 +550,20 @@ def compose(
     cells = np.ascontiguousarray(cells[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1])
     info.update(size=[int(cells.shape[1]), int(cells.shape[0])], blocks=int(np.count_nonzero(cells)))
     return Canvas(cells, names, info, warnings)
+
+
+def _letter_picks(spec: Any) -> list[BlockPick | None]:
+    """Per-letter block list: a list (or a `|`-separated string); empty entries mean "the default"."""
+    if spec is None:
+        return []
+    items = spec.split("|") if isinstance(spec, str) else list(spec)
+    picks = [BlockPick.parse(x) for x in items]
+    return picks if any(p is not None for p in picks) else []
+
+
+def _cycle(picks: list[BlockPick | None], k: int) -> BlockPick | None:
+    """Block for the k-th (1-based) visible letter: the list repeats when the text is longer."""
+    return picks[(k - 1) % len(picks)] if picks else None
 
 
 def rotate_canvas(canvas: Canvas, quarter_turns_clockwise: int) -> Canvas:

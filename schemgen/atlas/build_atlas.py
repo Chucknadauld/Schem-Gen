@@ -204,8 +204,14 @@ def default_extras_file() -> Path:
     return Path(str(resources.files("schemgen.atlas").joinpath("data/extra-blocks.json")))
 
 
+Recipe = dict[str, Any]
+EXTRA_RECIPES: dict[str, Recipe] = {}  # canonical texture name → how to cut it (filled by load_extras)
+
+
 def load_extras(path: str | Path | None) -> dict[str, dict[str, str]]:
-    """Non-cube blocks to add anyway (anvils, enchanting table, …): name → six canonical face textures."""
+    """Non-cube blocks to add anyway (anvils, enchanting table, …): name → six canonical face
+    textures. A face given as a recipe (crop/stack from any texture file) is registered in
+    `EXTRA_RECIPES` under its synthetic `minecraft:block/<name>`."""
     p = Path(path) if path else default_extras_file()
     if not p.is_file():
         return {}
@@ -221,9 +227,37 @@ def load_extras(path: str | Path | None) -> dict[str, dict[str, str]]:
             tex = tex or spec.get("all")
             if tex is None:
                 raise ValueError(f"{p}: {name} has no texture for face {face!r}")
-            faces[face] = _canonical(str(tex))
+            if isinstance(tex, dict):
+                key = _canonical(str(tex["name"]))
+                EXTRA_RECIPES[key] = tex
+                faces[face] = key
+            else:
+                faces[face] = _canonical(str(tex))
         out[name if ":" in name else "minecraft:" + name] = faces
     return out
+
+
+def read_texture(sources: list[AssetSource], tex: str) -> Image.Image | None:
+    """A block texture by canonical name, or an extra-block recipe cut from another texture."""
+    recipe = EXTRA_RECIPES.get(tex)
+    if recipe is None:
+        raw = _layered_read(sources, TEXTURES_DIR + _short(tex) + ".png")
+        return _first_frame(Image.open(io.BytesIO(raw)).convert("RGBA")) if raw is not None else None
+    raw = _layered_read(
+        sources, "assets/minecraft/textures/" + str(recipe["file"]).removesuffix(".png") + ".png"
+    )
+    if raw is None:
+        return None
+    src = Image.open(io.BytesIO(raw)).convert("RGBA")
+    boxes = [recipe["crop"]] if "crop" in recipe else list(recipe["stack"])
+    parts = [src.crop((x, y, x + w, y + h)) for x, y, w, h in boxes]
+    width = max(pt.width for pt in parts)
+    out = Image.new("RGBA", (width, sum(pt.height for pt in parts)), (0, 0, 0, 0))
+    y = 0
+    for pt in parts:
+        out.paste(pt, (0, y))
+        y += pt.height
+    return out.resize((16, 16), Image.Resampling.NEAREST)
 
 
 def load_ignore(path: str | Path | None) -> set[str]:
@@ -306,11 +340,11 @@ def build_atlas(
     images: dict[str, Image.Image] = {}
     missing: list[str] = []
     for tex in texture_names:
-        raw = _layered_read(sources, TEXTURES_DIR + _short(tex) + ".png")
-        if raw is None:
+        img = read_texture(sources, tex)
+        if img is None:
             missing.append(tex)
             continue
-        images[tex] = _first_frame(Image.open(io.BytesIO(raw)).convert("RGBA"))
+        images[tex] = img
     if missing:
         warnings.append(
             f"{len(missing)} texture(s) missing; blocks using them were dropped: {', '.join(missing[:6])}"
@@ -395,11 +429,11 @@ def add_blocks(
         needed.extend(t for t in faces.values() if t not in textures and t not in needed)
     images: dict[str, Image.Image] = {}
     for tex in needed:
-        raw = _layered_read(sources, TEXTURES_DIR + _short(tex) + ".png")
-        if raw is None:
+        img = read_texture(sources, tex)
+        if img is None:
             warnings.append(f"texture {tex} not found; blocks using it were skipped")
             continue
-        images[tex] = _first_frame(Image.open(io.BytesIO(raw)).convert("RGBA"))
+        images[tex] = img
     new_blocks = [b for b in new_blocks if all(t in textures or t in images for t in b["faces"].values())]
     new_texs = [t for t in needed if t in images and any(t in b["faces"].values() for b in new_blocks)]
     if not new_blocks:

@@ -109,6 +109,8 @@ class ArtConfig:
     stretch: bool = False  # use width AND height, stretching the design
     fill: str = "minecraft:white_concrete"  # block, or a mix: "stone*3, cobblestone"
     outline: str = ""  # block/mix; empty = no outline
+    letter_blocks: list[str] = field(default_factory=list)  # per-letter fill, repeats; "" = fill
+    letter_outlines: list[str] = field(default_factory=list)  # per-letter outline block, repeats
     outline_width: int = 0
     outline_mode: str = "outside"  # outside (grows the letters) | inside (eats into them)
     shadow: str = ""

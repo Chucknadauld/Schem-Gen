@@ -34,7 +34,8 @@ def test_block_pick_parses_mixes_and_namespaces() -> None:
 
 
 def test_pixel_font_text_is_crisp_integer_scale() -> None:
-    m = text_mask("HI", None, 14)
+    m, ids = text_mask("HI", None, 14)
+    assert ids.max() == 2 and (ids[m] > 0).all()
     assert m.shape[0] == 14  # 7 rows × scale 2
     assert m.shape[1] == (5 + 1 + 3) * 2  # H(5) gap I(3)
     assert m[0, 0] and m[0, 1] and not m[0, 2]  # 2×2 blocks
@@ -45,7 +46,8 @@ def test_bundled_font_renders_at_requested_height() -> None:
     assert len(fonts) > 50 and fonts[0].category == "pixel"
     path = resolve_font("bangers")
     assert path is not None and path.name == "bangers.ttf"
-    m = text_mask("Chuck", path, 30)
+    m, ids = text_mask("Chuck", path, 30)
+    assert ids.max() == 5 and (ids[m] > 0).all()
     assert m.shape[0] == 30 and m.shape[1] > 40 and m.sum() > 200
     with pytest.raises(FileNotFoundError):
         resolve_font("no-such-font-xyz")
@@ -201,3 +203,49 @@ def test_size_by_width_and_stretch() -> None:
     # width mode on a diagonal wall keeps the columns and grows the height instead
     _bg, dg = build(art(font="bangers", text="Chuck", size_by="width", width=100, facing="northeast"))
     assert dg.width == 100 and dg.height > by_w.height
+
+
+def test_per_letter_fill_and_outline() -> None:
+    for font in ("bangers", "pixel"):
+        _bg, c = build(
+            art(
+                font=font, text="AB CD", height=16, outline="stone", outline_width=1,
+                letter_blocks=["gold_block", "obsidian"], letter_outlines=["red_wool", ""],
+            )
+        )  # fmt: skip
+        names = np.array(c.names, dtype=object)[c.cells]
+        gold, obs = (names == "minecraft:gold_block").sum(), (names == "minecraft:obsidian").sum()
+        red, stone = (names == "minecraft:red_wool").sum(), (names == "minecraft:stone").sum()
+        assert gold > 0 and obs > 0 and red > 0 and stone > 0, font
+        assert (names == "minecraft:white_concrete").sum() == 0  # every letter got a block
+        # letters 1 and 3 (A, C) are gold with red outlines; letters 2 and 4 use obsidian + the default
+        cols_gold = np.flatnonzero((names == "minecraft:gold_block").any(axis=0))
+        cols_obs = np.flatnonzero((names == "minecraft:obsidian").any(axis=0))
+        assert cols_gold.min() < cols_obs.min() and cols_obs.max() > cols_gold.max()
+        _bg, plain = build(art(font=font, text="AB CD", height=16, outline="stone", outline_width=1))
+        assert plain.count == c.count  # per-letter blocks never change the shape, only the blocks
+
+
+def test_cli_letter_blocks(tmp_path: Path) -> None:
+    from schemgen.cli import main
+
+    out = tmp_path / "x" / "x.litematic"
+    argv = [
+        "art",
+        "AB",
+        "--font",
+        "pixel",
+        "--height",
+        "7",
+        "--letter-blocks",
+        "gold_block|",
+        "--palette",
+        "all",
+    ]
+    assert main(argv + ["-o", str(out), "--no-viewer", "-q"]) == 0
+    import litemapy
+
+    s = litemapy.Schematic.load(str(out))
+    r = next(iter(s.regions.values()))
+    names = {str(b) for b in r.palette}
+    assert "minecraft:gold_block" in names and "minecraft:white_concrete" in names

@@ -616,6 +616,8 @@ def _add_art_args(p: argparse.ArgumentParser) -> None:
     b = p.add_argument_group("blocks (a block, or a mix like 'stone*3,cobblestone')")
     b.add_argument("--fill", help="letters / stencil ink (default white_concrete)")
     b.add_argument("--outline", help="outline block; needs --outline-width")
+    b.add_argument("--letter-blocks", metavar="A|B|…", help="fill per letter, repeating; empty = --fill")
+    b.add_argument("--letter-outlines", metavar="A|B|…", help="outline per letter, repeating")
     b.add_argument("--outline-width", type=int)
     b.add_argument("--outline-mode", choices=["outside", "inside"])
     b.add_argument("--shadow", help="drop-shadow block")
@@ -671,6 +673,10 @@ def art_config_from_args(args: argparse.Namespace) -> Config:
         v = _pair(getattr(args, key, None))
         if v is not None:
             setattr(a, key, v)
+    for key in ("letter_blocks", "letter_outlines"):
+        v = getattr(args, key, None)
+        if v is not None:
+            setattr(a, key, [x.strip() for x in str(v).split("|")])
     return cfg
 
 

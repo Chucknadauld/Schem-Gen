@@ -1,9 +1,107 @@
 {
-  "_comment": "Blocks whose models are not plain cubes, drawn as cubes with these face textures. `schemgen atlas build` adds them when the textures exist; `schemgen atlas add` appends them to an existing atlas. Faces: up, down, north, south, east, west (or `all`, `sides`).",
-  "minecraft:anvil": {"up": "anvil_top", "sides": "anvil", "down": "anvil"},
-  "minecraft:chipped_anvil": {"up": "chipped_anvil_top", "sides": "anvil", "down": "anvil"},
-  "minecraft:damaged_anvil": {"up": "damaged_anvil_top", "sides": "anvil", "down": "anvil"},
-  "minecraft:enchanting_table": {"up": "enchanting_table_top", "sides": "enchanting_table_side", "down": "enchanting_table_bottom"},
-  "minecraft:respawn_anchor": {"up": "respawn_anchor_top_off", "sides": "respawn_anchor_side0", "down": "respawn_anchor_bottom"},
-  "minecraft:heavy_core": {"all": "heavy_core"}
+ "_comment": "Blocks whose models are not plain cubes, drawn as cubes with these face textures. `schemgen atlas build` adds them when the textures exist; `schemgen atlas add` appends them to an existing atlas. Faces: up, down, north, south, east, west (or `all`, `sides`). A face is a block texture name, or a recipe {name, file, crop:[x,y,w,h]} / {name, file, stack:[[x,y,w,h], ...]} cut from any texture (e.g. an entity sheet), stacked top to bottom and resized to 16x16.",
+ "minecraft:anvil": {
+  "up": "anvil_top",
+  "sides": "anvil",
+  "down": "anvil"
+ },
+ "minecraft:chipped_anvil": {
+  "up": "chipped_anvil_top",
+  "sides": "anvil",
+  "down": "anvil"
+ },
+ "minecraft:damaged_anvil": {
+  "up": "damaged_anvil_top",
+  "sides": "anvil",
+  "down": "anvil"
+ },
+ "minecraft:enchanting_table": {
+  "up": "enchanting_table_top",
+  "sides": "enchanting_table_side",
+  "down": "enchanting_table_bottom"
+ },
+ "minecraft:respawn_anchor": {
+  "up": "respawn_anchor_top_off",
+  "sides": "respawn_anchor_side0",
+  "down": "respawn_anchor_bottom"
+ },
+ "minecraft:heavy_core": {
+  "all": "heavy_core"
+ },
+ "minecraft:ender_chest": {
+  "up": {
+   "name": "ender_chest_top",
+   "file": "entity/chest/ender",
+   "crop": [
+    14,
+    0,
+    14,
+    14
+   ]
+  },
+  "down": {
+   "name": "ender_chest_bottom",
+   "file": "entity/chest/ender",
+   "crop": [
+    28,
+    19,
+    14,
+    14
+   ]
+  },
+  "north": {
+   "name": "ender_chest_front",
+   "file": "entity/chest/ender",
+   "stack": [
+    [
+     42,
+     14,
+     14,
+     5
+    ],
+    [
+     42,
+     33,
+     14,
+     10
+    ]
+   ]
+  },
+  "south": {
+   "name": "ender_chest_back",
+   "file": "entity/chest/ender",
+   "stack": [
+    [
+     14,
+     14,
+     14,
+     5
+    ],
+    [
+     14,
+     33,
+     14,
+     10
+    ]
+   ]
+  },
+  "sides": {
+   "name": "ender_chest_side",
+   "file": "entity/chest/ender",
+   "stack": [
+    [
+     28,
+     14,
+     14,
+     5
+    ],
+    [
+     28,
+     33,
+     14,
+     10
+    ]
+   ]
+  }
+ }
 }

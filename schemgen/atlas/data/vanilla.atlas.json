@@ -2026,6 +2026,23 @@
    }
   },
   {
+   "name": "minecraft:ender_chest",
+   "faces": {
+    "up": "minecraft:block/ender_chest_top",
+    "down": "minecraft:block/ender_chest_bottom",
+    "north": "minecraft:block/ender_chest_front",
+    "south": "minecraft:block/ender_chest_back",
+    "east": "minecraft:block/ender_chest_side",
+    "west": "minecraft:block/ender_chest_side"
+   },
+   "colour": {
+    "r": 0.07511999591503256,
+    "g": 0.13547794117647058,
+    "b": 0.15314031862745084,
+    "a": 1.0
+   }
+  },
+  {
    "name": "minecraft:exposed_copper",
    "faces": {
     "up": "minecraft:block/exposed_copper",
@@ -10302,6 +10319,61 @@
     "a": 0.75
    },
    "std": 0.43794927750323137
+  },
+  "minecraft:block/ender_chest_top": {
+   "atlasColumn": 3,
+   "atlasRow": 19,
+   "colour": {
+    "r": 0.12892156862745077,
+    "g": 0.1778799019607848,
+    "b": 0.1909926470588233,
+    "a": 1.0
+   },
+   "std": 0.12939978196714608
+  },
+  "minecraft:block/ender_chest_bottom": {
+   "atlasColumn": 4,
+   "atlasRow": 19,
+   "colour": {
+    "r": 0.030300245098039153,
+    "g": 0.08855698529411743,
+    "b": 0.11058517156862716,
+    "a": 1.0
+   },
+   "std": 0.061824966986049223
+  },
+  "minecraft:block/ender_chest_front": {
+   "atlasColumn": 5,
+   "atlasRow": 19,
+   "colour": {
+    "r": 0.0908854166666665,
+    "g": 0.1665287990196081,
+    "b": 0.17239583333333341,
+    "a": 1.0
+   },
+   "std": 0.19972262803342708
+  },
+  "minecraft:block/ender_chest_back": {
+   "atlasColumn": 6,
+   "atlasRow": 19,
+   "colour": {
+    "r": 0.06731004901960773,
+    "g": 0.12671568627450958,
+    "b": 0.14839154411764696,
+    "a": 1.0
+   },
+   "std": 0.12533273260989314
+  },
+  "minecraft:block/ender_chest_side": {
+   "atlasColumn": 7,
+   "atlasRow": 19,
+   "colour": {
+    "r": 0.06665134803921557,
+    "g": 0.12659313725490176,
+    "b": 0.14823835784313713,
+    "a": 1.0
+   },
+   "std": 0.13173457259714588
   }
  }
 }

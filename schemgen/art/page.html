@@ -68,6 +68,12 @@ textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px 
 #drop{border:1px dashed #555;border-radius:4px;padding:6px;text-align:center;color:#999;margin:4px 0}
 #drop.over{border-color:#8cf;color:#8cf}
 .warn{color:#fc6;white-space:pre-wrap}
+#letters{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.lt{display:flex;flex-direction:column;align-items:center;gap:2px;background:#1e1e1e;border:1px solid #333;border-radius:4px;padding:3px}
+.lt b{font-size:14px;color:#8cf;line-height:16px}
+.lt input{width:64px;background:#111;color:#eee;border:1px solid #444;border-radius:3px;padding:1px 3px;font-size:11px}
+.lt input.pk-on{outline:2px solid #3a6ea5}
+.lt small{color:#777;font-size:9px}
 details.sec>summary{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab;cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none}
 details.sec>summary::before{content:"▸";font-size:10px;color:#678;transition:transform .15s}
 details.sec[open]>summary::before{transform:rotate(90deg)}
@@ -128,6 +134,12 @@ details.sec{border-bottom:1px solid #2e2e2e;padding-bottom:6px}
 <div class="blk"><label>letters</label><span class="chip" data-chip="fill"></span><input type="text" id="fill" data-k="fill"><button class="pk" data-pick="fill">pick</button></div>
 <div class="blk"><label>outline</label><span class="chip" data-chip="outline"></span><input type="text" id="outline" data-k="outline" placeholder="none"><button class="pk" data-pick="outline">pick</button></div>
 <div class="row"><label>outline width</label><input type="number" id="outline_width" min="0" max="50" step="1" data-k="outline_width" style="width:52px"><select id="outline_mode" data-k="outline_mode"><option value="outside">outside (grows)</option><option value="inside">inside (eats in)</option></select></div>
+<details class="sec" data-sec="letters" style="border:0;padding:0" open><summary style="margin:8px 0 4px">Per-letter blocks</summary>
+<div class="hint">a block for each letter (blank = the letters / outline block above). The pattern repeats along the text, so <code>obsidian | gold_block</code> alternates. Press <b>pick</b> on a box, then click a swatch.</div>
+<div class="row"><label title="repeating pattern of fill blocks, separated by |">fill pattern</label><input type="text" id="letter_pat" placeholder="e.g. obsidian | gold_block" style="flex:1;width:auto"></div>
+<div class="row"><label title="repeating pattern of outline blocks, separated by |">outline pattern</label><input type="text" id="outline_pat" placeholder="e.g. red_wool | blue_wool" style="flex:1;width:auto"></div>
+<div id="letters"></div>
+</details>
 <div class="blk"><label>shadow</label><span class="chip" data-chip="shadow"></span><input type="text" id="shadow" data-k="shadow" placeholder="none"><button class="pk" data-pick="shadow">pick</button></div>
 <div class="row"><label title="shadow offset: right, down (negative = left, up)">shadow offset</label><input type="number" id="sox" data-k="shadow_offset" data-i="0" step="1" style="width:48px"><input type="number" id="soy" data-k="shadow_offset" data-i="1" step="1" style="width:48px"></div>
 <div class="blk"><label>background</label><span class="chip" data-chip="background"></span><input type="text" id="background" data-k="background" placeholder="none"><button class="pk" data-pick="background">pick</button></div>
@@ -335,6 +347,39 @@ $('galleryBtn').onclick = () => { $('gallery').style.display = 'block'; $('galle
 $('galleryClose').onclick = () => { $('gallery').style.display = 'none'; };
 $('galleryImg').onclick = pickFromSheet;
 
+// --- per-letter blocks ------------------------------------------------------------------------
+// settings.letter_blocks / letter_outlines are lists, one entry per visible letter (repeating).
+let letterKey = '';
+const visibleChars = t => [...(t || '')].filter(c => !/\s/.test(c));
+function renderLetters(s){
+  const chars = visibleChars(s.text), lb = s.letter_blocks || [], lo = s.letter_outlines || [];
+  const key = JSON.stringify([chars, lb, lo]); if (key === letterKey) return; letterKey = key;
+  const box = $('letters'); box.innerHTML = '';
+  if (document.activeElement && box.contains(document.activeElement)) return;
+  chars.forEach((ch, i) => {
+    const d = document.createElement('div'); d.className = 'lt';
+    const f = document.createElement('input'); f.placeholder = 'fill'; f.title = `letter ${i + 1}: fill block`; f.value = lb.length ? (lb[i % lb.length] || '') : '';
+    const o = document.createElement('input'); o.placeholder = 'outline'; o.title = `letter ${i + 1}: outline block`; o.value = lo.length ? (lo[i % lo.length] || '') : '';
+    f.dataset.letter = i; f.dataset.kind = 'letter_blocks'; o.dataset.letter = i; o.dataset.kind = 'letter_outlines';
+    for (const inp of [f, o]) {
+      inp.onfocus = () => { pickTarget = inp; for (const b of document.querySelectorAll('button.pk')) b.classList.remove('on');
+        for (const x of document.querySelectorAll('.lt input')) x.classList.toggle('pk-on', x === inp); $('pickMsg').textContent = `click a block for letter ${i + 1} ${inp.placeholder}`; };
+      inp.oninput = () => sendLetters(inp.dataset.kind);
+    }
+    const b = document.createElement('b'); b.textContent = ch;
+    d.append(b, f, o); box.appendChild(d);
+  });
+  $('letter_pat').value = lb.length && lb.length < chars.length ? lb.join(' | ') : $('letter_pat').value;
+  $('outline_pat').value = lo.length && lo.length < chars.length ? lo.join(' | ') : $('outline_pat').value;
+}
+function sendLetters(kind){   // one entry per letter from the boxes; trailing blanks dropped
+  const vals = [...document.querySelectorAll(`.lt input[data-kind="${kind}"]`)].map(x => x.value.trim());
+  while (vals.length && !vals[vals.length - 1]) vals.pop();
+  letterKey = ''; send({[kind]: vals});
+}
+$('letter_pat').oninput = () => { letterKey = ''; send({letter_blocks: $('letter_pat').value.split('|').map(x => x.trim())}); };
+$('outline_pat').oninput = () => { letterKey = ''; send({letter_outlines: $('outline_pat').value.split('|').map(x => x.trim())}); };
+
 // --- pictures -----------------------------------------------------------------------------------
 async function sendFile(file){
   if (!file) return; const r = new FileReader();
@@ -359,6 +404,7 @@ function chips(){
   }
 }
 for (const b of document.querySelectorAll('button.pk')) b.onclick = () => {
+  for (const x of document.querySelectorAll('.lt input')) x.classList.remove('pk-on');
   pickTarget = pickTarget === b.dataset.pick ? null : b.dataset.pick;
   for (const o of document.querySelectorAll('button.pk')) o.classList.toggle('on', o.dataset.pick === pickTarget);
   $('pickMsg').textContent = pickTarget ? `click a block for "${$(pickTarget).previousElementSibling.previousElementSibling.textContent}"` : '';
@@ -369,9 +415,9 @@ function buildGrid(){
     const d = document.createElement('div'); d.className = 'sw'; d.title = b.name.replace('minecraft:', ''); d.dataset.name = b.name;
     d.style.backgroundPosition = `-${(3*b.col+1)*32}px -${(3*b.row+1)*32}px`;
     d.onclick = ev => { if (!pickTarget) { $('pickMsg').textContent = 'press "pick" next to a block field first'; return; }
-      const inp = $(pickTarget), short = b.name.replace('minecraft:', '');
+      const inp = typeof pickTarget === 'string' ? $(pickTarget) : pickTarget, short = b.name.replace('minecraft:', '');
       inp.value = ev.shiftKey && inp.value.trim() ? inp.value.trim() + ', ' + short : short;
-      send({[pickTarget]: inp.value}); chips(); };
+      if (typeof pickTarget === 'string') { send({[pickTarget]: inp.value}); chips(); } else sendLetters(inp.dataset.kind); };
     g.appendChild(d);
   }
 }
@@ -424,7 +470,7 @@ async function poll(){
     if (!fontsFilled) { fillFonts(s.fonts); fillFacings(s.facings); fontsFilled = true; $('fontsDir2').textContent = s.fonts_dir; }
     if (!presetsFilled) { $('palette').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); presetsFilled = true; }
     if (s.version !== version) {
-      version = s.version; setControls(s.settings); refreshGallery(false);
+      version = s.version; setControls(s.settings); refreshGallery(false); renderLetters(s.settings);
       const i = s.info || {}; showSize(s.settings, i); $('sizeHint').textContent = i.size ? `design ${i.size[0]}×${i.size[1]}` + (i.text_size ? ` · text ${i.text_size[0]}×${i.text_size[1]}` : '') : '';
       if (i.size) { $('split').max = i.size[0]; }
       renderReport(s.report); $('warnings').textContent = (s.warnings || []).join('\n'); $('yaml').textContent = s.yaml; refreshResets();

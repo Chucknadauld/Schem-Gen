@@ -152,7 +152,9 @@ schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik P
 - **Size**: `--height` (default 69) or `--width`; the other follows the shape of the text (`--size-by height|width`).
   `--stretch` uses both numbers and stretches the design to fit them. Sizes are the whole design, outline included.
   **weight** lowers the ink threshold for bolder letters.
-- **Blocks**: `--fill`, `--outline` + `--outline-width` (outside grows, inside eats in), `--shadow` + `--shadow-offset X,Y`,
+- **Blocks**: `--fill`, `--outline` + `--outline-width` (outside grows, inside eats in), per-letter blocks with
+  `--letter-blocks "obsidian|gold_block"` / `--letter-outlines "red_wool|"` (one entry per letter, repeating along the
+  text; an empty entry keeps the default; the studio shows a box per letter), `--shadow` + `--shadow-offset X,Y`,
   `--background` + `--padding`, `--back` (layers behind the front when `--depth` > 1). Every one takes a block or a
   weighted mix: `stone*3, cobblestone`. `--seed` reshuffles a mix.
 - **Walls**: `--facing` is the way the front points (the west border wall faces east), eight directions; a diagonal is a
@@ -162,6 +164,8 @@ schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik P
 - **Flat**: `--facing` is where the top of the text points; `--view-from below` mirrors a ceiling piece so it reads right.
 - **Pictures**: `colour` mode goes through the normal palette/quantise/dither/smoothness; `stencil` mode thresholds the
   picture into the fill block (`--image-threshold`, `--image-invert`). Transparent pixels are air. Text sits on top.
+- **Special blocks**: anvils, enchanting table, respawn anchor, heavy core and ender chest are in the atlas (drawn as
+  cubes in previews). `schemgen/atlas/data/extra-blocks.json` lists them; `schemgen atlas add --jar CLIENT.jar` refreshes.
 - **Fonts**: 106 bundled (bold, graffiti, horror, retro, sci-fi, pixel, script, stencil, western), everything installed on
   your Mac, anything in `~/.schemgen/fonts/`, and the built-in `pixel` 5×7 font. `schemgen fonts preview` draws them all.
 - Previews: with a temp layer the front view only shows netherrack (as in the game); `png/design.png` shows the design alone,
