@@ -184,3 +184,20 @@ def test_cli_art_exports(tmp_path: Path) -> None:
     assert main(["fonts", "list"]) == 0
     sheet = tmp_path / "fonts.png"
     assert main(["fonts", "preview", "pixel", "bangers", "-o", str(sheet)]) == 0 and sheet.exists()
+
+
+def test_size_by_width_and_stretch() -> None:
+    _bg, by_h = build(art(font="bangers", text="Chuck", height=20))
+    _bg, by_w = build(art(font="bangers", text="Chuck", size_by="width", width=100))
+    assert by_w.width == 100 and abs(by_w.height / by_w.width - by_h.height / by_h.width) < 0.08
+    _bg, st = build(art(font="bangers", text="Chuck", stretch=True, width=100, height=60))
+    assert (st.width, st.height) == (100, 60)
+    _bg, px = build(art(text="HI", size_by="width", width=27))  # pixel font snaps to whole multiples
+    assert px.width == 27 and px.height == 21  # 9 wide × 3
+    _bg, ow = build(
+        art(font="bangers", text="Chuck", size_by="width", width=100, outline="stone", outline_width=3)
+    )
+    assert 99 <= ow.width <= 100  # the outline is inside the requested width (±1 from thresholding)
+    # width mode on a diagonal wall keeps the columns and grows the height instead
+    _bg, dg = build(art(font="bangers", text="Chuck", size_by="width", width=100, facing="northeast"))
+    assert dg.width == 100 and dg.height > by_w.height

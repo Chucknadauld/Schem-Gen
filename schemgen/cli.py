@@ -574,7 +574,9 @@ def _add_art_args(p: argparse.ArgumentParser) -> None:
     g = p.add_argument_group("design")
     g.add_argument("--font", help="bundled/system font name, a .ttf path, or 'pixel' (default Bangers)")
     g.add_argument("--height", type=int, help="total height in blocks, outline included (default 69)")
-    g.add_argument("--max-width", type=int, help="squeeze the design to at most this many blocks wide")
+    g.add_argument("--width", type=int, help="total width in blocks (sets --size-by width unless --stretch)")
+    g.add_argument("--size-by", choices=["height", "width"], help="which size is set; the other follows")
+    g.add_argument("--stretch", action="store_true", default=None, help="use both --width and --height")
     g.add_argument("--weight", type=float, help="ink threshold 0.05-0.95; lower = bolder (default 0.5)")
     g.add_argument("--align", choices=["left", "center", "right"], help="multi-line alignment")
     g.add_argument("--line-spacing", type=float)
@@ -629,14 +631,16 @@ def art_config_from_args(args: argparse.Namespace) -> Config:
     if getattr(args, "text", None):
         a.text = str(args.text)
     for key in (
-        "font", "height", "max_width", "weight", "align", "line_spacing", "letter_spacing", "image",
-        "image_mode", "image_threshold", "image_invert", "image_size", "fill", "outline", "outline_width",
-        "outline_mode", "shadow", "background", "padding", "orientation", "facing", "view_from", "depth",
-        "back", "temp", "floor", "floor_depth", "corner", "split",
+        "font", "height", "width", "size_by", "stretch", "weight", "align", "line_spacing", "letter_spacing",
+        "image", "image_mode", "image_threshold", "image_invert", "image_size", "fill", "outline",
+        "outline_width", "outline_mode", "shadow", "background", "padding", "orientation", "facing",
+        "view_from", "depth", "back", "temp", "floor", "floor_depth", "corner", "split",
     ):  # fmt: skip
         _set(a, key, getattr(args, key, None))
     if getattr(args, "no_diagonal_compensate", None):
         a.diagonal_compensate = False
+    if getattr(args, "width", None) and not getattr(args, "size_by", None) and not a.stretch:
+        a.size_by = "width"
     for key in ("text_offset", "shadow_offset"):
         v = _pair(getattr(args, key, None))
         if v is not None:

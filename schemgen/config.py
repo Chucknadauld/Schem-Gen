@@ -104,7 +104,9 @@ class ArtConfig:
     image_invert: bool = False
     image_size: int = 0  # stencil/colour image height in blocks (0 = same as height)
     height: int = 69  # total design height in blocks, outline included
-    max_width: int = 0  # 0 = free; else the text is squeezed to fit
+    width: int = 0  # total width; used when size_by is width or stretch is on
+    size_by: str = "height"  # height | width: the size that is set; the other follows the aspect ratio
+    stretch: bool = False  # use width AND height, stretching the design
     fill: str = "minecraft:white_concrete"  # block, or a mix: "stone*3, cobblestone"
     outline: str = ""  # block/mix; empty = no outline
     outline_width: int = 0

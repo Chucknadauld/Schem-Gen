@@ -149,7 +149,9 @@ schemgen art "HI" --image logo.png --image-mode stencil --fill gold_block --heig
 schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik Pixels"
 ```
 
-- **height** is the whole design, outline included (default 69). **weight** lowers the ink threshold for bolder letters.
+- **Size**: `--height` (default 69) or `--width`; the other follows the shape of the text (`--size-by height|width`).
+  `--stretch` uses both numbers and stretches the design to fit them. Sizes are the whole design, outline included.
+  **weight** lowers the ink threshold for bolder letters.
 - **Blocks**: `--fill`, `--outline` + `--outline-width` (outside grows, inside eats in), `--shadow` + `--shadow-offset X,Y`,
   `--background` + `--padding`, `--back` (layers behind the front when `--depth` > 1). Every one takes a block or a
   weighted mix: `stone*3, cobblestone`. `--seed` reshuffles a mix.

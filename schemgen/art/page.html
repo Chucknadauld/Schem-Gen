@@ -102,11 +102,13 @@ details.sec{border-bottom:1px solid #2e2e2e;padding-bottom:6px}
 <details class="sec" data-sec="text" open><summary>Text</summary>
 <textarea id="text" data-k="text" rows="2" placeholder="your words (several lines allowed)"></textarea>
 <div class="row"><label>font</label><select id="font" data-k="font" style="max-width:170px"></select><button class="sec" id="galleryBtn" title="every font drawn with your text, big">gallery (large)</button></div>
-<div class="row"><label title="total height of the design in blocks, outline included">height</label><input type="number" id="height" min="3" max="2000" step="1" data-k="height"><span class="hint" id="sizeHint"></span></div>
+<div class="row"><label title="which size you set; the other follows the shape of the text">size by</label><select id="size_by" data-k="size_by"><option value="height">height</option><option value="width">width</option></select><label style="flex:0 0 auto" title="unlock: use both numbers and stretch the design to fit them"><input type="checkbox" id="stretch" data-k="stretch"> stretch</label></div>
+<div class="row"><label title="total height in blocks, outline included">height</label><input type="number" id="height" min="1" max="4000" step="1" data-k="height" style="width:60px"><label style="flex:0 0 auto" title="total width in blocks, outline included">width</label><input type="number" id="width" min="1" max="10000" step="1" data-k="width" style="width:60px"></div>
+<div class="row"><span class="hint" id="sizeHint"></span></div>
 <div class="row"><label title="ink threshold: lower = bolder, thicker letters">weight</label><input type="range" id="weight" min="0.05" max="0.95" step="0.01" data-k="weight"><span class="val" id="weight_v"></span></div>
 <div class="row"><label>letter gap</label><input type="range" id="letter_spacing" min="-10" max="30" step="1" data-k="letter_spacing"><span class="val" id="letter_spacing_v"></span></div>
 <div class="row"><label>line gap</label><input type="range" id="line_spacing" min="0.5" max="2.5" step="0.05" data-k="line_spacing"><span class="val" id="line_spacing_v"></span></div>
-<div class="row"><label>align</label><select id="align" data-k="align"><option>left</option><option>center</option><option>right</option></select><label style="flex:0 0 auto" title="0 = free; else the design is squeezed to fit">max width</label><input type="number" id="max_width" min="0" max="5000" step="1" data-k="max_width" style="width:60px"></div>
+<div class="row"><label>align</label><select id="align" data-k="align"><option>left</option><option>center</option><option>right</option></select></div>
 
 </details>
 <details class="sec" data-sec="fonts" open><summary>Fonts — your text in every font</summary>
@@ -118,7 +120,7 @@ details.sec{border-bottom:1px solid #2e2e2e;padding-bottom:6px}
 <div class="row"><input type="text" id="image" data-k="image" placeholder="or type a path to a picture" style="flex:1;width:auto"><button class="sec" id="clearImg">none</button></div>
 <div class="row"><label>mode</label><select id="image_mode" data-k="image_mode"><option value="colour">colour (palette blocks)</option><option value="stencil">stencil (fill block)</option></select></div>
 <div class="row"><label title="stencil: pixels darker than this are ink">threshold</label><input type="range" id="image_threshold" min="0.02" max="0.98" step="0.01" data-k="image_threshold"><span class="val" id="image_threshold_v"></span><label style="flex:0 0 auto"><input type="checkbox" id="image_invert" data-k="image_invert"> invert</label></div>
-<div class="row"><label title="picture height in blocks; 0 = same as height">picture size</label><input type="number" id="image_size" min="0" max="2000" step="1" data-k="image_size"><label style="flex:0 0 auto" title="move the text over the picture: right, down">text offset</label><input type="number" id="tox" data-k="text_offset" data-i="0" step="1" style="width:48px"><input type="number" id="toy" data-k="text_offset" data-i="1" step="1" style="width:48px"></div>
+<div class="row"><label title="picture size along the axis you size by; 0 = same as the design">picture size</label><input type="number" id="image_size" min="0" max="2000" step="1" data-k="image_size"><label style="flex:0 0 auto" title="move the text over the picture: right, down">text offset</label><input type="number" id="tox" data-k="text_offset" data-i="0" step="1" style="width:48px"><input type="number" id="toy" data-k="text_offset" data-i="1" step="1" style="width:48px"></div>
 
 </details>
 <details class="sec" data-sec="blocks" open><summary>Blocks</summary>
@@ -276,9 +278,19 @@ for (const el of document.querySelectorAll('[data-k]')) {
     if (el.dataset.i !== undefined) { const pair = [...document.querySelectorAll(`[data-k="${k}"]`)].sort((a, b) => +a.dataset.i - +b.dataset.i).map(e => +e.value || 0); send({[k]: pair}); return; }
     let v = el.type === 'checkbox' ? el.checked : el.value;
     if (el.type === 'range' || el.type === 'number') v = +v;
+    if (k === 'size_by' || k === 'stretch') {   // keep the current size when switching: send both numbers
+      send({[k]: v, width: +$('width').value || 0, height: +$('height').value || 0});
+      showSize(Object.assign({}, state.settings, {[k]: v}), state.info); refreshResets(); return; }
     send({[k]: v}); refreshResets(); if (k === 'orientation' || k === 'corner' || k === 'facing') showShape(Object.assign({}, state.settings, {[k]: v}));
     if (['fill','outline','shadow','background','back','temp','floor'].includes(k)) chips();
   });
+}
+function showSize(s, info){
+  const stretch = !!s.stretch, byW = s.size_by === 'width';
+  $('height').disabled = !stretch && byW; $('width').disabled = !stretch && !byW;
+  const sz = info && info.size;
+  if (sz && $('width').disabled) $('width').value = sz[0];
+  if (sz && $('height').disabled) $('height').value = sz[1];
 }
 function showShape(s){
   const wall = s.orientation !== 'flat', corner = wall && !!s.corner;
@@ -413,7 +425,7 @@ async function poll(){
     if (!presetsFilled) { $('palette').innerHTML = s.presets.map(p => `<option>${p}</option>`).join(''); presetsFilled = true; }
     if (s.version !== version) {
       version = s.version; setControls(s.settings); refreshGallery(false);
-      const i = s.info || {}; $('sizeHint').textContent = i.size ? `design ${i.size[0]}×${i.size[1]}` + (i.text_size ? ` · text ${i.text_size[0]}×${i.text_size[1]}` : '') : '';
+      const i = s.info || {}; showSize(s.settings, i); $('sizeHint').textContent = i.size ? `design ${i.size[0]}×${i.size[1]}` + (i.text_size ? ` · text ${i.text_size[0]}×${i.text_size[1]}` : '') : '';
       if (i.size) { $('split').max = i.size[0]; }
       renderReport(s.report); $('warnings').textContent = (s.warnings || []).join('\n'); $('yaml').textContent = s.yaml; refreshResets();
       await refetchBlocks();

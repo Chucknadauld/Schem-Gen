@@ -124,15 +124,27 @@ def trim(mask: BoolArray) -> BoolArray:
     return out
 
 
-def _fit(img: Image.Image, height: int, squash: float, rotate45: bool, max_width: int,
+def target_size(
+    iw: int, ih: int, width: int | None, height: int | None, squash: float = 1.0
+) -> tuple[int, int]:
+    """Design size in blocks for an ink image `iw`×`ih`: both given = stretch to exactly that;
+    only one given = the other follows the aspect ratio (`squash` scales the width for
+    diagonal walls, so a fixed width makes the height grow instead)."""
+    iw, ih = max(1, iw), max(1, ih)
+    if width and height:
+        return max(1, int(width)), max(1, int(height))
+    if width:
+        return max(1, int(width)), max(1, round(int(width) * ih / iw / squash))
+    h = max(1, int(height or 1))
+    return max(1, round(h * iw / ih * squash)), h
+
+
+def _fit(img: Image.Image, width: int | None, height: int | None, squash: float, rotate45: bool,
          resample: Image.Resampling) -> Image.Image:  # fmt: skip
-    """Scale an ink image so its ink is `height` blocks tall at SUPERSAMPLE resolution."""
+    """Scale an ink image to the target size (see `target_size`) at SUPERSAMPLE resolution."""
     ss = SUPERSAMPLE
-    target_h = max(1, height) * ss
-    w = max(1, round(img.width * target_h / max(1, img.height) * squash))
-    if max_width > 0:
-        w = min(w, max_width * ss)
-    out = img.resize((w, target_h), resample)
+    w, h = target_size(img.width, img.height, width, height, squash)
+    out = img.resize((w * ss, h * ss), resample)
     if rotate45:
         out = out.rotate(-45, resample=Image.Resampling.BILINEAR, expand=True)
         box = out.getbbox()
@@ -144,35 +156,43 @@ def _fit(img: Image.Image, height: int, squash: float, rotate45: bool, max_width
 def text_mask(
     text: str,
     font_path: Path | None,
-    height: int,
+    height: int | None,
     *,
+    width: int | None = None,
     weight: float = 0.5,
     align: str = "center",
     line_spacing: float = 1.0,
     letter_spacing: float = 0.0,
     squash: float = 1.0,
     rotate45: bool = False,
-    max_width: int = 0,
 ) -> BoolArray:
-    """Ink mask (rows top→bottom, columns left→right) for `text` `height` blocks tall."""
+    """Ink mask (rows top→bottom, columns left→right) for `text`, sized by `height` and/or
+    `width` in blocks (see `target_size`)."""
     lines = text.split("\n")
-    if font_path is None:  # built-in pixel font: integer scale, crisp
+    if font_path is None:  # built-in pixel font: integer scale when one size is given, crisp
         bitmap = pixelfont.render_text(text, align, line_gap=max(1, round(line_spacing)))
         if bitmap.size == 0:
             return np.zeros((0, 0), dtype=bool)
         if letter_spacing:
             bitmap = _space_pixel_text(text, align, int(line_spacing), int(round(letter_spacing)))
-        scale = max(1, height // bitmap.shape[0])
+        bh, bw = bitmap.shape
         img = Image.fromarray((bitmap * 255).astype(np.uint8), "L")
-        img = img.resize(
-            (img.width * scale * SUPERSAMPLE, img.height * scale * SUPERSAMPLE), Image.Resampling.NEAREST
-        )
-        fitted = _fit(img, scale * bitmap.shape[0], squash, rotate45, max_width, Image.Resampling.NEAREST)
+        if width and height:
+            tw, th = int(width), int(height)
+        elif width:
+            tw, th = int(width) // bw * bw or bw, None
+        else:
+            tw, th = None, int(height or bh) // bh * bh or bh
+        img = img.resize((bw * SUPERSAMPLE, bh * SUPERSAMPLE), Image.Resampling.NEAREST)
+        fitted = _fit(img, tw, th, squash, rotate45, Image.Resampling.NEAREST)
         return _coverage_mask(fitted, weight)
     probe = _draw_text(_font(font_path, PROBE_SIZE), lines, align, line_spacing, 0.0)
-    size = max(4, round(PROBE_SIZE * height * SUPERSAMPLE / max(1, probe.height)))
+    tw, th = target_size(probe.width, probe.height, width, height, squash)
+    size = max(4, round(PROBE_SIZE * th * SUPERSAMPLE / max(1, probe.height)))
     ink = _draw_text(_font(font_path, size), lines, align, line_spacing, letter_spacing * SUPERSAMPLE)
-    fitted = _fit(ink, height, squash, rotate45, max_width, Image.Resampling.BILINEAR)
+    # letter spacing changes the aspect ratio, so keep the driving dimension and let the other follow
+    fitted = _fit(ink, tw if width else None, th if (height or not width) else None, squash, rotate45,
+                  Image.Resampling.BILINEAR)  # fmt: skip
     return _coverage_mask(fitted, weight)
 
 
@@ -199,27 +219,28 @@ def _space_pixel_text(text: str, align: str, line_gap: int, spacing: int) -> Boo
 
 def image_layer(
     path: str | Path,
-    height: int,
+    height: int | None,
     *,
+    width: int | None = None,
     mode: str = "colour",
     threshold: float = 0.5,
     invert: bool = False,
     weight: float = 0.5,
     squash: float = 1.0,
     rotate45: bool = False,
-    max_width: int = 0,
 ) -> tuple[BoolArray, F32 | None]:
-    """A picture `height` blocks tall: (mask, colours). `stencil` → ink where the picture is dark
-    (or light with `invert`), colours None; `colour` → mask = opaque pixels, colours (H,W,4)."""
+    """A picture sized like text (see `target_size`): (mask, colours). `stencil` → ink where the
+    picture is dark (or light with `invert`), colours None; `colour` → mask = opaque pixels,
+    colours (H,W,4)."""
     img = Image.open(path).convert("RGBA")
     box = img.getchannel("A").point(lambda a: 255 if a >= 128 else 0).getbbox()  # ignore transparent margins
     if box is None:
         raise ValueError(f"{path}: the picture is fully transparent")
     img = img.crop(box)
+    w, h = target_size(img.width, img.height, width, height, squash)
     if mode == "stencil":
-        up = img.width < height * 2  # tiny pixel-art sources stay blocky
-        fitted = _fit(img, height, squash, rotate45, max_width,
-                      Image.Resampling.NEAREST if up else Image.Resampling.LANCZOS)  # fmt: skip
+        up = img.width < w * 2  # tiny pixel-art sources stay blocky
+        fitted = _fit(img, w, h, 1.0, rotate45, Image.Resampling.NEAREST if up else Image.Resampling.LANCZOS)
         arr = np.asarray(fitted, dtype=np.float32) / 255.0
         lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
         dark = lum >= threshold if invert else lum < threshold
@@ -227,12 +248,7 @@ def image_layer(
         return _coverage_mask(Image.fromarray((ink * 255).astype(np.uint8), "L"), weight), None
     if mode != "colour":
         raise ValueError("image_mode must be 'colour' or 'stencil'")
-    w = max(1, round(img.width * height / max(1, img.height) * squash))
-    if max_width > 0:
-        w = min(w, max_width)
-    small = img.resize(
-        (w, max(1, height)), Image.Resampling.LANCZOS if img.width > w else Image.Resampling.NEAREST
-    )
+    small = img.resize((w, h), Image.Resampling.LANCZOS if img.width > w else Image.Resampling.NEAREST)
     if rotate45:
         small = small.rotate(-45, resample=Image.Resampling.BILINEAR, expand=True)
     arr = np.asarray(small, dtype=np.float32) / 255.0
@@ -312,26 +328,34 @@ def compose(
     outline = BlockPick.parse(art.outline)
     ow = int(art.outline_width) if outline else 0
     outside = art.outline_mode != "inside"
-    inner_h = int(art.height) - (2 * ow if outside else 0)
-    if inner_h < 1:
-        raise ValueError(f"height {art.height} leaves no room inside a {ow}-block outline")
+    trim_ow = 2 * ow if outside else 0  # the outline is part of the requested size
+    by_width = str(getattr(art, "size_by", "height")) == "width"
+    stretch = bool(getattr(art, "stretch", False))
+    want_w = int(art.width) - trim_ow if (stretch or by_width) else None
+    want_h = int(art.height) - trim_ow if (stretch or not by_width) else None
+    if (want_w is not None and want_w < 1) or (want_h is not None and want_h < 1):
+        raise ValueError(f"the size leaves no room inside a {ow}-block outline")
     text = (art.text or "").strip("\n")
     tmask: BoolArray | None = None
     if text.strip():
         tmask = text_mask(
-            text, font_path, inner_h, weight=float(art.weight), align=art.align,
+            text, font_path, want_h, width=want_w, weight=float(art.weight), align=art.align,
             line_spacing=float(art.line_spacing), letter_spacing=float(art.letter_spacing),
-            squash=squash, rotate45=rotate45, max_width=int(art.max_width),
+            squash=squash, rotate45=rotate45,
         )  # fmt: skip
         info["text_size"] = [int(tmask.shape[1]), int(tmask.shape[0])]
     imask: BoolArray | None = None
     icol: F32 | None = None
     if image_path is not None:
-        ih = int(art.image_size) or inner_h
+        iw, ih = want_w, want_h
+        if int(art.image_size) > 0:  # picture size along the driving axis
+            if by_width:
+                iw, ih = int(art.image_size), None
+            else:
+                iw, ih = None, int(art.image_size)
         imask, icol = image_layer(
-            image_path, ih, mode=art.image_mode, threshold=float(art.image_threshold),
+            image_path, ih, width=iw, mode=art.image_mode, threshold=float(art.image_threshold),
             invert=bool(art.image_invert), weight=float(art.weight), squash=squash, rotate45=rotate45,
-            max_width=int(art.max_width),
         )  # fmt: skip
         info["image_size"] = [int(imask.shape[1]), int(imask.shape[0])]
     if tmask is None and imask is None:
