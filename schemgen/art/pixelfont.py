@@ -1,6 +1,6 @@
-"""A small 5×7 bitmap font (ours, not Mojang's) for text that has to stay crisp at small sizes.
-Lower-case letters use the upper-case shapes. Glyphs are trimmed to their ink so spacing is
-proportional; a space is three columns wide."""
+"""Small bitmap fonts (ours, not Mojang's) for text that has to stay crisp at small sizes: a 5×7
+font and a tiny 3×5 one for when seven blocks is still too tall. Lower-case letters use the
+upper-case shapes. Glyphs are trimmed to their ink so spacing is proportional."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import numpy as np
 
 from .._types import BoolArray
 
-_G = {
+_G7 = {
     "A": ".###.|#...#|#...#|#####|#...#|#...#|#...#",
     "B": "####.|#...#|#...#|####.|#...#|#...#|####.",
     "C": ".###.|#...#|#....|#....|#....|#...#|.###.",
@@ -73,42 +73,136 @@ _G = {
     "^": "..#..|.#.#.|#...#|.....|.....|.....|.....",
     "$": "..#..|.####|#.#..|.###.|..#.#|####.|..#..",
 }
-HEIGHT = 7
-SPACE = 3
-GAP = 1
+_G5 = {
+    "A": ".#.|#.#|###|#.#|#.#",
+    "B": "##.|#.#|##.|#.#|##.",
+    "C": ".##|#..|#..|#..|.##",
+    "D": "##.|#.#|#.#|#.#|##.",
+    "E": "###|#..|##.|#..|###",
+    "F": "###|#..|##.|#..|#..",
+    "G": ".##|#..|#.#|#.#|.##",
+    "H": "#.#|#.#|###|#.#|#.#",
+    "I": "###|.#.|.#.|.#.|###",
+    "J": "..#|..#|..#|#.#|.#.",
+    "K": "#.#|#.#|##.|#.#|#.#",
+    "L": "#..|#..|#..|#..|###",
+    "M": "#.#|###|###|#.#|#.#",
+    "N": "##.|#.#|#.#|#.#|#.#",
+    "O": ".#.|#.#|#.#|#.#|.#.",
+    "P": "##.|#.#|##.|#..|#..",
+    "Q": ".#.|#.#|#.#|.#.|..#",
+    "R": "##.|#.#|##.|#.#|#.#",
+    "S": ".##|#..|.#.|..#|##.",
+    "T": "###|.#.|.#.|.#.|.#.",
+    "U": "#.#|#.#|#.#|#.#|###",
+    "V": "#.#|#.#|#.#|#.#|.#.",
+    "W": "#.#|#.#|###|###|#.#",
+    "X": "#.#|#.#|.#.|#.#|#.#",
+    "Y": "#.#|#.#|.#.|.#.|.#.",
+    "Z": "###|..#|.#.|#..|###",
+    "0": "###|#.#|#.#|#.#|###",
+    "1": ".#.|##.|.#.|.#.|###",
+    "2": "##.|..#|.#.|#..|###",
+    "3": "###|..#|.##|..#|###",
+    "4": "#.#|#.#|###|..#|..#",
+    "5": "###|#..|###|..#|###",
+    "6": ".##|#..|###|#.#|###",
+    "7": "###|..#|.#.|.#.|.#.",
+    "8": "###|#.#|###|#.#|###",
+    "9": "###|#.#|###|..#|##.",
+    "!": "#|#|#|.|#",
+    "?": "###|..#|.#.|...|.#.",
+    ".": ".|.|.|.|#",
+    ",": "..|..|..|.#|#.",
+    "-": "...|...|###|...|...",
+    "'": "#|#|.|.|.",
+    ":": ".|#|.|#|.",
+    ";": "..|.#|..|.#|#.",
+    "_": "...|...|...|...|###",
+    "/": "..#|..#|.#.|#..|#..",
+    "+": "...|.#.|###|.#.|...",
+    "=": "...|###|...|###|...",
+    "(": ".#|#.|#.|#.|.#",
+    ")": "#.|.#|.#|.#|#.",
+    "[": "##|#.|#.|#.|##",
+    "]": "##|.#|.#|.#|##",
+    "<": "..#|.#.|#..|.#.|..#",
+    ">": "#..|.#.|..#|.#.|#..",
+    '"': "#.#|#.#|...|...|...",
+    "*": "...|#.#|.#.|#.#|...",
+    "#": "#.#|###|#.#|###|#.#",
+    "&": ".#.|#.#|.#.|#.#|.##",
+    "%": "#.#|..#|.#.|#..|#.#",
+    "@": ".#.|#.#|###|#..|.##",
+    "^": ".#.|#.#|...|...|...",
+    "~": "...|.#.|#.#|...|...",
+    "$": ".#.|###|.#.|###|.#.",
+}
 
 
-def glyph(ch: str) -> BoolArray | None:
-    """Trimmed (7, w) boolean glyph; None for a space, a box for unknown characters."""
-    if ch == " ":
-        return None
-    rows = _G.get(ch.upper(), "#####|#...#|#...#|#...#|#...#|#...#|#####")
-    g = np.array([[c == "#" for c in row] for row in rows.split("|")], dtype=bool)
-    cols = np.flatnonzero(g.any(axis=0))
-    return g[:, cols[0] : cols[-1] + 1]
+class PixelFont:
+    """A bitmap font: `height` rows per glyph, `gap` columns between letters, `space` columns for
+    a space. `name` is what the catalogue and the config call it."""
+
+    def __init__(self, name: str, glyphs: dict[str, str], height: int, space: int, gap: int, box: str):
+        self.name = name
+        self.height = height
+        self.space = space
+        self.gap = gap
+        self._glyphs = glyphs
+        self._box = box
+
+    def __repr__(self) -> str:
+        return f"PixelFont({self.name!r})"
+
+    def glyph(self, ch: str) -> BoolArray | None:
+        """Trimmed (height, w) boolean glyph; None for a space, a box for unknown characters."""
+        if ch == " ":
+            return None
+        rows = self._glyphs.get(ch.upper(), self._box)
+        g = np.array([[c == "#" for c in row] for row in rows.split("|")], dtype=bool)
+        cols = np.flatnonzero(g.any(axis=0))
+        return g[:, cols[0] : cols[-1] + 1]
+
+    def render_line(self, text: str) -> BoolArray:
+        parts: list[BoolArray] = []
+        for ch in text:
+            g = self.glyph(ch)
+            if parts:
+                parts.append(np.zeros((self.height, self.gap), dtype=bool))
+            parts.append(np.zeros((self.height, self.space), dtype=bool) if g is None else g)
+        if not parts:
+            return np.zeros((self.height, 0), dtype=bool)
+        return np.concatenate(parts, axis=1)
+
+    def render_text(self, text: str, align: str = "center", line_gap: int = 1) -> BoolArray:
+        """Multi-line text at the native height (scale up afterwards)."""
+        lines = [self.render_line(line) for line in text.split("\n")] or [np.zeros((self.height, 0), bool)]
+        width = max(line.shape[1] for line in lines)
+        rows: list[BoolArray] = []
+        for i, line in enumerate(lines):
+            if i:
+                rows.append(np.zeros((line_gap, width), dtype=bool))
+            pad = width - line.shape[1]
+            left = 0 if align == "left" else pad if align == "right" else pad // 2
+            rows.append(np.pad(line, ((0, 0), (left, pad - left))))
+        return np.concatenate(rows, axis=0)
 
 
-def render_line(text: str) -> BoolArray:
-    parts: list[BoolArray] = []
-    for ch in text:
-        g = glyph(ch)
-        if parts:
-            parts.append(np.zeros((HEIGHT, GAP), dtype=bool))
-        parts.append(np.zeros((HEIGHT, SPACE), dtype=bool) if g is None else g)
-    if not parts:
-        return np.zeros((HEIGHT, 0), dtype=bool)
-    return np.concatenate(parts, axis=1)
+PIXEL_5X7 = PixelFont("Pixel 5x7", _G7, 7, 3, 1, "#####|#...#|#...#|#...#|#...#|#...#|#####")
+PIXEL_3X5 = PixelFont("Pixel 3x5", _G5, 5, 2, 1, "###|#.#|#.#|#.#|###")
+FONTS: dict[str, PixelFont] = {
+    "pixel": PIXEL_5X7,
+    "pixel5x7": PIXEL_5X7,
+    "pixel3x5": PIXEL_3X5,
+    "tiny": PIXEL_3X5,
+}
+DEFAULT = PIXEL_5X7
 
-
-def render_text(text: str, align: str = "center", line_gap: int = 1) -> BoolArray:
-    """Multi-line text at the native 7-pixel height (scale up afterwards)."""
-    lines = [render_line(line) for line in text.split("\n")] or [np.zeros((HEIGHT, 0), bool)]
-    width = max(line.shape[1] for line in lines)
-    rows: list[BoolArray] = []
-    for i, line in enumerate(lines):
-        if i:
-            rows.append(np.zeros((line_gap, width), dtype=bool))
-        pad = width - line.shape[1]
-        left = 0 if align == "left" else pad if align == "right" else pad // 2
-        rows.append(np.pad(line, ((0, 0), (left, pad - left))))
-    return np.concatenate(rows, axis=0)
+# module-level shortcuts for the 5×7 font
+HEIGHT = DEFAULT.height
+SPACE = DEFAULT.space
+GAP = DEFAULT.gap
+glyph = DEFAULT.glyph
+render_line = DEFAULT.render_line
+render_text = DEFAULT.render_text

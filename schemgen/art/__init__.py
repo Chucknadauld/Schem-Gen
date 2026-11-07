@@ -95,7 +95,7 @@ def build_canvas(cfg: Config, atlas: Atlas | None = None, palette: Palette | Non
     rng = np.random.default_rng(int(cfg.seed))
     canvas = compose(a, font_path=font_path, colour_blocks=mapper, rng=rng, squash=squash, rotate45=rotate45,
                      image_path=image_path)  # fmt: skip
-    canvas.info["font"] = str(font_path.name if font_path else "pixel") if a.text.strip() else ""
+    canvas.info["font"] = str(font_path.name) if a.text.strip() and font_path is not None else ""
     return canvas
 
 

@@ -1,6 +1,6 @@
 """Fonts for `schemgen art`: the bundled set (Google Fonts, OFL/Apache — see fonts/fonts.json and
 the licence files next to it), anything dropped into `~/.schemgen/fonts/`, the fonts installed on
-this computer, and the built-in 5×7 pixel font.
+this computer, and the built-in 5×7 and 3×5 pixel fonts.
 
 `schemgen fonts install NAME` fetches any other Google Fonts family into the user folder.
 """
@@ -17,6 +17,9 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from . import pixelfont
+from .pixelfont import PixelFont
+
 PIXEL_FONT = "pixel"  # the built-in bitmap font (schemgen.art.pixelfont)
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
 
@@ -24,10 +27,16 @@ FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
 @dataclass(frozen=True)
 class FontInfo:
     name: str
-    path: Path | None  # None = the built-in pixel font
+    path: Path | None  # None = a built-in pixel font (see `pixel`)
     # bold | graffiti | horror | retro | scifi | pixel | script | stencil | western | fancy | user | system
     category: str
     source: str  # bundled | user | system | builtin
+    pixel: PixelFont | None = None
+
+    @property
+    def ref(self) -> Path | PixelFont:
+        """What `resolve_font` returns for this font."""
+        return self.pixel if self.pixel is not None else (self.path or pixelfont.DEFAULT)
 
 
 def slug(name: str) -> str:
@@ -87,7 +96,9 @@ def _dir_fonts(d: Path, source: str, category: str, recursive: bool) -> list[Fon
 
 def catalogue(system: bool = True) -> list[FontInfo]:
     """Every font we can use, bundled first, then the user folder, then the system."""
-    fonts = [FontInfo("Pixel 5x7", None, "pixel", "builtin")]
+    fonts = [
+        FontInfo(f.name, None, "pixel", "builtin", f) for f in (pixelfont.PIXEL_5X7, pixelfont.PIXEL_3X5)
+    ]
     fonts += bundled_fonts()
     fonts += _dir_fonts(user_fonts_dir(), "user", "user", recursive=True)
     if system:
@@ -103,11 +114,14 @@ def catalogue(system: bool = True) -> list[FontInfo]:
     return uniq
 
 
-def resolve_font(name: str) -> Path | None:
-    """A font file for `name`: a path, a catalogue name (case/space-insensitive), or the pixel
-    font (returns None). Raises with suggestions when nothing matches."""
-    if not name or slug(name) in (PIXEL_FONT, "pixel5x7"):
-        return None
+def resolve_font(name: str) -> Path | PixelFont:
+    """A font file for `name`: a path, a catalogue name (case/space-insensitive), or one of the
+    built-in pixel fonts (`pixel` / `pixel 5x7`, `pixel 3x5` / `tiny`). Raises with suggestions
+    when nothing matches."""
+    if not name:
+        return pixelfont.DEFAULT
+    if slug(name) in pixelfont.FONTS:
+        return pixelfont.FONTS[slug(name)]
     p = Path(name).expanduser()
     if p.suffix.lower() in FONT_SUFFIXES and p.is_file():
         return p
@@ -156,8 +170,6 @@ def preview_sheet(fonts: list[FontInfo], text: str = "Chuck0mode", size: int = 3
     """A PNG sheet: every font renders `text`, labelled, so you can pick one by eye."""
     from PIL import Image, ImageDraw, ImageFont
 
-    from . import pixelfont
-
     label_font = ImageFont.load_default()
     cell_w, cell_h = max(360, size * 12), size + 30
     rows = (len(fonts) + columns - 1) // columns
@@ -168,8 +180,9 @@ def preview_sheet(fonts: list[FontInfo], text: str = "Chuck0mode", size: int = 3
         d.text((x0 + 8, y0 + 6), f"{f.name}  ({f.category})", font=label_font, fill=(140, 170, 200))
         try:
             if f.path is None:
-                bm = pixelfont.render_line(text)
-                scale = max(1, size // pixelfont.HEIGHT)
+                pf = f.pixel or pixelfont.DEFAULT
+                bm = pf.render_line(text)
+                scale = max(1, size // pf.height)
                 img = Image.fromarray((bm * 255).astype("uint8"), "L").resize(
                     (bm.shape[1] * scale, bm.shape[0] * scale), Image.Resampling.NEAREST
                 )

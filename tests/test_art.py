@@ -41,11 +41,25 @@ def test_pixel_font_text_is_crisp_integer_scale() -> None:
     assert m[0, 0] and m[0, 1] and not m[0, 2]  # 2×2 blocks
 
 
+def test_tiny_pixel_font_and_snap_warning() -> None:
+    from schemgen.art.fonts import PixelFont
+
+    tiny = resolve_font("pixel 3x5")
+    assert isinstance(tiny, PixelFont) and tiny.height == 5 and resolve_font("tiny") is tiny
+    m, ids = text_mask("HI", tiny, 5)
+    assert m.shape == (5, 3 + 1 + 3) and ids.max() == 2
+    assert [f.name for f in catalogue(system=False)[:2]] == ["Pixel 5x7", "Pixel 3x5"]
+    _, canvas = build(art(height=5, temp="", floor=""), helpers=False)
+    assert canvas.height == 7 and any("7 blocks high instead of 5" in w for w in canvas.warnings)
+    _, canvas = build(art(font="tiny", height=5, temp="", floor=""), helpers=False)
+    assert canvas.height == 5 and not canvas.warnings
+
+
 def test_bundled_font_renders_at_requested_height() -> None:
     fonts = catalogue(system=False)
     assert len(fonts) > 50 and fonts[0].category == "pixel"
     path = resolve_font("bangers")
-    assert path is not None and path.name == "bangers.ttf"
+    assert isinstance(path, Path) and path.name == "bangers.ttf"
     m, ids = text_mask("Chuck", path, 30)
     assert ids.max() == 5 and (ids[m] > 0).all()
     assert m.shape[0] == 30 and m.shape[1] > 40 and m.sum() > 200

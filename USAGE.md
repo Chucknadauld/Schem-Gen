@@ -167,7 +167,9 @@ schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik P
 - **Special blocks**: anvils, enchanting table, respawn anchor, heavy core and ender chest are in the atlas (drawn as
   cubes in previews). `schemgen/atlas/data/extra-blocks.json` lists them; `schemgen atlas add --jar CLIENT.jar` refreshes.
 - **Fonts**: 106 bundled (bold, graffiti, horror, retro, sci-fi, pixel, script, stencil, western), everything installed on
-  your Mac, anything in `~/.schemgen/fonts/`, and the built-in `pixel` 5×7 font. `schemgen fonts preview` draws them all.
+  your Mac, anything in `~/.schemgen/fonts/`, and two built-in pixel fonts: `pixel` (5×7) and `pixel 3x5` (the smallest
+  readable text, 5 blocks high). Pixel fonts only scale in whole steps (7, 14, 21… or 5, 10, 15…) unless you tick
+  stretch; TrueType fonts take any height. `schemgen fonts preview` draws them all.
 - Previews: with a temp layer the front view only shows netherrack (as in the game); `png/design.png` shows the design alone,
   and the studio has a "show temp layer + floor" toggle. Saved designs live next to the model projects
   (`schemgen art-studio` lists them; `schemgen art --config out/NAME/project.yaml` reproduces an export).

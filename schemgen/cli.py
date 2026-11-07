@@ -721,7 +721,7 @@ def cmd_fonts(args: argparse.Namespace) -> int:
         if args.category:
             fonts = [f for f in fonts if f.category == args.category]
         if args.names:
-            fonts = [f for f in fonts if any(resolve_font(n) == f.path for n in args.names)]
+            fonts = [f for f in fonts if any(resolve_font(n) == f.ref for n in args.names)]
         sheet = preview_sheet(fonts, args.text or "Chuck0mode", size=args.size or 36)
         out = Path(args.output[0]) if args.output else Path("out") / "fonts.png"
         out.parent.mkdir(parents=True, exist_ok=True)

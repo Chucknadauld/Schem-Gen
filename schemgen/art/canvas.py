@@ -24,6 +24,7 @@ from .._types import F32, I32, BoolArray
 from ..blockgrid import AIR
 from ..constants import namespace_block
 from . import pixelfont
+from .pixelfont import PixelFont
 
 SUPERSAMPLE = 8
 PROBE_SIZE = 200
@@ -206,7 +207,7 @@ def _fit(img: Image.Image, width: int | None, height: int | None, squash: float,
 
 def text_mask(
     text: str,
-    font_path: Path | None,
+    font_path: Path | PixelFont | None,
     height: int | None,
     *,
     width: int | None = None,
@@ -221,8 +222,9 @@ def text_mask(
     `target_size`). Rows run top→bottom, columns left→right; ids are 1-based over the visible
     characters (spaces skipped), 0 outside the ink."""
     lines = text.split("\n")
-    if font_path is None:  # built-in pixel font: integer scale when one size is given, crisp
-        bitmap, pid = _pixel_text(text, align, max(1, round(line_spacing)), int(round(letter_spacing)))
+    if not isinstance(font_path, Path):  # built-in pixel font: integer scale when one size is given, crisp
+        pf = font_path or pixelfont.DEFAULT
+        bitmap, pid = _pixel_text(pf, text, align, max(1, round(line_spacing)), int(round(letter_spacing)))
         if bitmap.size == 0:
             return np.zeros((0, 0), dtype=bool), np.zeros((0, 0), dtype=np.int32)
         bh, bw = bitmap.shape
@@ -256,21 +258,21 @@ def text_mask(
     return mask, _block_ids(fitted_ids, mask, box)
 
 
-def _pixel_text(text: str, align: str, line_gap: int, spacing: int) -> tuple[BoolArray, I32]:
-    """Built-in 5×7 font at native size: (bitmap, character ids)."""
+def _pixel_text(pf: PixelFont, text: str, align: str, line_gap: int, spacing: int) -> tuple[BoolArray, I32]:
+    """A built-in pixel font at native size: (bitmap, character ids)."""
     lines: list[tuple[BoolArray, I32]] = []
     k = 0
     for line in text.split("\n"):
         parts: list[BoolArray] = []
         idparts: list[I32] = []
         for i, ch in enumerate(line):
-            g = pixelfont.glyph(ch)
+            g = pf.glyph(ch)
             if i:
-                gap = np.zeros((pixelfont.HEIGHT, max(0, pixelfont.GAP + spacing)), bool)
+                gap = np.zeros((pf.height, max(0, pf.gap + spacing)), bool)
                 parts.append(gap)
                 idparts.append(gap.astype(np.int32))
             if g is None:
-                sp = np.zeros((pixelfont.HEIGHT, pixelfont.SPACE), bool)
+                sp = np.zeros((pf.height, pf.space), bool)
                 parts.append(sp)
                 idparts.append(sp.astype(np.int32))
             else:
@@ -280,7 +282,7 @@ def _pixel_text(text: str, align: str, line_gap: int, spacing: int) -> tuple[Boo
         if parts:
             lines.append((np.concatenate(parts, axis=1), np.concatenate(idparts, axis=1)))
         else:
-            lines.append((np.zeros((pixelfont.HEIGHT, 0), bool), np.zeros((pixelfont.HEIGHT, 0), np.int32)))
+            lines.append((np.zeros((pf.height, 0), bool), np.zeros((pf.height, 0), np.int32)))
     width = max(ln.shape[1] for ln, _ in lines)
     rows: list[BoolArray] = []
     idrows: list[I32] = []
@@ -391,7 +393,7 @@ def _shift(mask: BoolArray, dx: int, dy: int) -> BoolArray:
 def compose(
     art: Any,
     *,
-    font_path: Path | None,
+    font_path: Path | PixelFont | None,
     colour_blocks: ColourBlocks | None,
     rng: np.random.Generator,
     squash: float = 1.0,
@@ -423,6 +425,16 @@ def compose(
             squash=squash, rotate45=rotate45,
         )  # fmt: skip
         info["text_size"] = [int(tmask.shape[1]), int(tmask.shape[0])]
+        if not isinstance(font_path, Path) and not stretch:
+            pf = font_path or pixelfont.DEFAULT
+            got = tmask.shape[1] if by_width else tmask.shape[0]
+            want = want_w if by_width else want_h
+            if want is not None and got != want:
+                axis = "wide" if by_width else "high"
+                warnings.append(
+                    f"{pf.name} only comes in whole multiples of its own size, so the text is {got} blocks "
+                    f"{axis} instead of {want} (tick stretch to force it, or use a TrueType font)"
+                )
     imask: BoolArray | None = None
     icol: F32 | None = None
     if image_path is not None:
