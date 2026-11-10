@@ -484,7 +484,7 @@ class StudioSession:
         return grid
 
     def _compute(self, s: dict[str, Any]) -> None:
-        from ..pipeline import stage_assign, stage_voxel_modifiers
+        from ..pipeline import stage_assign, stage_block_modifiers, stage_voxel_modifiers
         from ..userconfig import palette_search_dirs
 
         cfg = settings_to_config(s, self.base)
@@ -494,6 +494,7 @@ class StudioSession:
         grid = stage_voxel_modifiers(grid, cfg)
         palette = resolve_palette(cfg.assign.palette, self.atlas, search_dirs=palette_search_dirs(cfg))
         bg = stage_assign(grid, cfg, self.atlas, palette)
+        bg = stage_block_modifiers(bg, cfg, self.atlas, palette)
         self.timings["match"] = time.perf_counter() - t0
         self.blocks = bg
         self.report = build_report(bg, self.model.stem)

@@ -1,19 +1,34 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Schem Gen studio</title>
 <style>
+:root{--pw:360px}
 html,body{margin:0;height:100%;background:#1c1c1c;color:#ddd;font:13px/1.35 system-ui}
-#view{position:fixed;left:0;top:0;right:360px;bottom:0}
-#panel{position:fixed;right:0;top:0;bottom:0;width:360px;overflow:auto;background:#262626;border-left:1px solid #333;padding:10px 12px;box-sizing:border-box}
+#view{position:fixed;left:0;top:0;right:var(--pw);bottom:0}
+#resizer{position:fixed;top:0;bottom:0;right:calc(var(--pw) - 4px);width:8px;cursor:col-resize;z-index:5;touch-action:none}
+#resizer:hover,#resizer.drag{background:rgba(140,200,255,.35)}
+#panel{position:fixed;right:0;top:0;bottom:0;width:var(--pw);overflow:auto;background:#262626;border-left:1px solid #333;padding:10px 12px;box-sizing:border-box}
 h3{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#9ab}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
 .row label{flex:0 0 98px;color:#bbb}
-.row input[type=range]{flex:1}
+.row input[type=range]{flex:1;min-width:50px}
 .row input[type=number],.row select,.row input[type=text]{width:72px;background:#111;color:#eee;border:1px solid #444;border-radius:4px;padding:2px 4px}
 .row select{width:auto;max-width:160px}
 .val{width:44px;text-align:right;color:#8cf;font-variant-numeric:tabular-nums}
+.row input.val[type=number]{width:42px;text-align:right;color:#8cf;background:transparent;border-color:transparent;padding:1px 3px;-moz-appearance:textfield}
+.row input.val[type=number]:hover,.row input.val[type=number]:focus{background:#111;border-color:#444}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.row input[type=number]:not(:focus){cursor:ns-resize}
+.vw{display:inline-flex;align-items:center;gap:1px}
+.stp{display:flex;flex-direction:column;gap:1px}
+.stp button{background:#3a3a3a;color:#bbb;padding:0 4px;margin:0;font-size:8px;line-height:10px;height:10px;border-radius:2px;border:0}
+.stp button:hover{background:#3a6ea5;color:#fff}
+.val:disabled + .stp{opacity:.3;pointer-events:none}
 button{background:#3a6ea5;color:#fff;border:0;border-radius:4px;padding:5px 10px;cursor:pointer}
 button.sec{background:#444}
 #status{position:fixed;left:12px;top:10px;background:rgba(0,0,0,.6);padding:6px 10px;border-radius:6px;font-variant-numeric:tabular-nums}
+#snaps{position:fixed;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100vw - var(--pw) - 24px);z-index:4}
+#snaps button{background:rgba(0,0,0,.6);border:1px solid #555;padding:3px 9px;font-size:12px}
+#snaps button:hover{background:#3a6ea5}
 #status .busy{color:#fc6}
 #status .err{color:#f66}
 #grid{display:flex;flex-wrap:wrap;gap:3px;max-height:260px;overflow:auto;border:1px solid #333;padding:4px;background:#1a1a1a}
@@ -43,7 +58,17 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <body>
 <div id="view"></div>
 <div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span>
-<br><label title="off = flat average colours, only for checking the colour match"><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
+<br><label title="a grid on the ground (y = 0, the bottom layer of the build): faint lines every block, bold lines every N blocks (pick N). View only, not part of the export"><input type="checkbox" id="groundGrid" checked> ground grid</label> <select id="gridCell" title="bold grid lines every N blocks (16 = one chunk)"><option value="1">1×1</option><option value="8">8×8</option><option value="16" selected>16×16</option><option value="32">32×32</option><option value="64">64×64</option><option value="128">128×128</option></select> <label title="off = flat average colours, only for checking the colour match"><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
+<div id="snaps">
+<button data-snap="top" title="straight down from above (north is up the screen)">Top</button>
+<button data-snap="bottom" title="straight up from below">Bottom</button>
+<button data-snap="front" title="from the +Z side, level (0°), looking toward −Z">Front</button>
+<button data-snap="back" title="from the −Z side, level (0°)">Back</button>
+<button data-snap="left" title="from the −X side, level (0°)">Left</button>
+<button data-snap="right" title="from the +X side, level (0°)">Right</button>
+<button data-snap="iso" title="the default three-quarter angle">Iso</button>
+</div>
+<div id="resizer" title="drag to resize the side menu"></div>
 <div id="panel">
 <div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
 <h3>Saved</h3>
@@ -139,20 +164,130 @@ function showBlocks(d){
   if (built) { scene.remove(built.opaque, built.blended); built.dispose(); }
   built = buildMeshes(d, sheet); built.setTextured($('textured').checked);
   scene.add(built.opaque, built.blended);
-  const [dx, dy, dz] = d.dims; const centre = new THREE.Vector3(dx/2, dy/2, dz/2);
+  buildGround(...d.dims);
+  const [dx, dy, dz] = d.dims; viewDims = [dx, dy, dz]; const centre = new THREE.Vector3(dx/2, dy/2, dz/2);
   if (!fitted) { camera.position.set(dx*1.1 + 10, dy*0.8 + 10, dz*1.1 + 10); controls.target.copy(centre); fitted = true; }
 }
+// Ground grid: lies at y = 0 (the build's bottom layer) so up/down is obvious. Faint lines every
+// block, bold every `cell` blocks (counted from the build's own origin, so 16 = chunk lines).
+let ground = null, groundDims = [1, 1, 1];
+function buildGround(dx, dy, dz){
+  groundDims = [dx, dy, dz]; const cell = +$('gridCell').value || 16;
+  if (ground) { scene.remove(ground); ground.traverse(o => { if (o.geometry) o.geometry.dispose();
+    if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  ground = new THREE.Group();
+  const pad = Math.max(cell, 8), lo = -Math.ceil(pad / cell) * cell, hi = Math.ceil((Math.max(dx, dz) + pad) / cell) * cell;
+  const span = hi - lo, mid = (lo + hi) / 2;
+  const fine = new THREE.GridHelper(span, span, 0x000000, 0x000000);
+  fine.material.transparent = true; fine.material.opacity = 0.18; fine.material.depthWrite = false;
+  const chunk = new THREE.GridHelper(span, span / cell, 0xffffff, 0xffffff);
+  chunk.material.transparent = true; chunk.material.opacity = 0.6; chunk.material.depthWrite = false;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
+    new THREE.MeshBasicMaterial({color: 0x4f8a3c, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide}));
+  plane.rotation.x = -Math.PI / 2;
+  for (const o of [plane, fine, chunk]) { o.position.set(mid, -0.02, mid); ground.add(o); }
+  chunk.position.y = -0.01; fine.position.y = -0.015;
+  ground.visible = $('groundGrid').checked; scene.add(ground);
+}
+$('groundGrid').onchange = () => { if (ground) ground.visible = $('groundGrid').checked;
+  try { localStorage.setItem('sgGround', $('groundGrid').checked ? '1' : '0'); } catch (e) {} };
+$('gridCell').onchange = () => { buildGround(...groundDims);
+  try { localStorage.setItem('sgGridCell', $('gridCell').value); } catch (e) {} };
+try { if (localStorage.getItem('sgGround') === '0') $('groundGrid').checked = false;
+  const c = localStorage.getItem('sgGridCell'); if (c && [...$('gridCell').options].some(o => o.value === c)) $('gridCell').value = c; } catch (e) {}
+// Camera snaps: put the camera exactly on an axis, aimed at the middle of the build and far enough
+// back to fit it. (Top/Bottom sit on the vertical axis; OrbitControls keeps them 1e-6 rad off the
+// pole so the picture stays upright, with north (−Z) up the screen from above.)
+let viewDims = [1, 1, 1];
+const SNAP_DIR = {top: [0, 1, 0], bottom: [0, -1, 0], front: [0, 0, 1], back: [0, 0, -1],
+  left: [-1, 0, 0], right: [1, 0, 0], iso: [1, 0.8, 1]};
+function snapView(name){
+  const dir = SNAP_DIR[name]; if (!dir || !renderer) return;
+  const [dx, dy, dz] = viewDims, big = Math.max(dx, dy, dz);
+  const centre = new THREE.Vector3(dx / 2, dy / 2, dz / 2);
+  const dist = (big / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + big / 2;
+  camera.up.set(0, 1, 0); controls.target.copy(centre);
+  camera.position.copy(centre).addScaledVector(new THREE.Vector3(...dir).normalize(), dist);
+  camera.lookAt(centre); controls.update();
+}
+for (const b of document.querySelectorAll('#snaps button')) b.onclick = () => snapView(b.dataset.snap);
 $('textured').onchange = () => { if (built) built.setTextured($('textured').checked); };
 
 // --- controls ---------------------------------------------------------------------------------
 const fmt = v => (Math.abs(v) >= 10 || Number.isInteger(v)) ? String(v) : (+v).toFixed(2);
+
+// --- numbers: every slider's value is a box you can click and type in, or press and drag up/down
+const put = (el, text) => { if (el) { if ('value' in el) el.value = text; else el.textContent = text; } };
+const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const decimals = step => { const s = String(step); return s.includes('.') ? s.split('.')[1].length : 0; };
+function scrub(inp, evt){   // press and drag up = bigger, down = smaller (4 px per step); a plain click just types
+  inp.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || document.activeElement === inp || inp.disabled) return;
+    const y0 = e.clientY, v0 = parseFloat(inp.value) || 0, step = parseFloat(inp.step) || 1, dp = decimals(step);
+    const lo = inp.min === '' ? -Infinity : +inp.min, hi = inp.max === '' ? Infinity : +inp.max;
+    let dragging = false;
+    const move = ev => {
+      const n = Math.round((y0 - ev.clientY) / 4);
+      if (!dragging) { if (Math.abs(y0 - ev.clientY) < 3) return; dragging = true; inp.blur();
+        document.body.style.userSelect = 'none'; document.body.style.cursor = 'ns-resize'; }
+      inp.value = clampTo(v0 + n * step, lo, hi).toFixed(dp); inp.dispatchEvent(new Event(evt, {bubbles: true}));
+    };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      document.body.style.userSelect = ''; document.body.style.cursor = ''; };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+}
+for (const sp of [...document.querySelectorAll('span.val')]) {
+  const sl = $(sp.id.replace(/_v$/, '')); if (!sl || sl.type !== 'range') continue;
+  const inp = document.createElement('input'); inp.type = 'number'; inp.className = 'val'; inp.id = sp.id;
+  inp.step = sl.step || 'any'; inp.min = sl.min; inp.max = sl.max; inp.title = 'click and type a number, or press and drag up/down';
+  const wrap = document.createElement('span'); wrap.className = 'vw';
+  const stp = document.createElement('span'); stp.className = 'stp';
+  wrap.append(inp, stp); sp.replaceWith(wrap);
+  inp.addEventListener('change', () => {
+    let v = parseFloat(inp.value); if (isNaN(v)) v = +sl.value;
+    sl.value = clampTo(v, +sl.min, +sl.max); sl.dispatchEvent(new Event('input', {bubbles: true}));
+    inp.value = fmt(+sl.value); });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+  // ▲ ▼ : one slider step per press, repeating while held
+  const nudge = dir => { if (inp.disabled) return;
+    sl.value = clampTo(+sl.value + dir * (parseFloat(sl.step) || 1), +sl.min, +sl.max);
+    sl.dispatchEvent(new Event('input', {bubbles: true})); inp.value = fmt(+sl.value); };
+  for (const [label, dir] of [['▲', 1], ['▼', -1]]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.tabIndex = -1;
+    b.title = (dir > 0 ? 'one step up' : 'one step down') + ' (hold to repeat)';
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); nudge(dir);
+      let rep = 0; const first = setTimeout(() => { rep = setInterval(() => nudge(dir), 70); }, 400);
+      const stop = () => { clearTimeout(first); clearInterval(rep); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop); };
+      addEventListener('pointerup', stop); addEventListener('pointercancel', stop); });
+    stp.appendChild(b);
+  }
+  scrub(inp, 'change');
+}
+for (const inp of document.querySelectorAll('#panel input[type=number]:not(.val)')) scrub(inp, 'input');
+
+// --- side menu: drag its left edge to make it wider or narrower
+{
+  const root = document.documentElement, bar = $('resizer');
+  const setPW = w => { w = clampTo(w, 260, Math.max(260, Math.min(1000, innerWidth - 240))); root.style.setProperty('--pw', w + 'px'); resize(); return w; };
+  try { const w = +localStorage.getItem('sgPanelW'); if (w) setPW(w); } catch (e) {}
+  bar.addEventListener('pointerdown', e => {
+    e.preventDefault(); bar.classList.add('drag'); let w = 0;
+    document.body.style.userSelect = 'none'; document.body.style.cursor = 'col-resize';
+    const move = ev => { w = setPW(innerWidth - ev.clientX); };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); bar.classList.remove('drag');
+      document.body.style.userSelect = ''; document.body.style.cursor = '';
+      try { if (w) localStorage.setItem('sgPanelW', String(w)); } catch (e) {} };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+}
 function setControls(s){
   suppress = true;
   for (const el of document.querySelectorAll('[data-k]')) {
     const k = el.dataset.k; let v = s[k];
     if (k === 'rotate') v = s.rotate[+el.dataset.i];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
-    const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    const out = $(el.id + '_v'); if (out) put(out, fmt(+el.value));
   }
   suppress = false;
 }
@@ -164,7 +299,7 @@ function send(patch){ Object.assign(queue, patch); clearTimeout(timer); timer = 
 for (const el of document.querySelectorAll('[data-k]')) {
   el.addEventListener('input', () => {
     if (suppress) return;
-    const k = el.dataset.k; const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    const k = el.dataset.k; const out = $(el.id + '_v'); if (out) put(out, fmt(+el.value));
     refreshResets();
     if (k === 'rotate') { const r = [+$('rx').value, +$('ry').value, +$('rz').value]; send({rotate: r}); return; }
     let v = el.type === 'checkbox' ? el.checked : el.value;
@@ -195,7 +330,7 @@ function renderGrid(){
   }
   $('palcount').textContent = `${selected.size} blocks selected`;
   $('bias').disabled = !focus; $('biasName').textContent = focus ? focus.replace('minecraft:', '') : 'bias';
-  $('bias').value = focus ? (bias[focus] || 0) : 0; $('bias_v').textContent = (+$('bias').value).toFixed(3);
+  $('bias').value = focus ? (bias[focus] || 0) : 0; put($('bias_v'), (+$('bias').value).toFixed(3)); $('bias_v').disabled = !focus;
   refreshResets();
 }
 const sizeXYZ = () => [+$('sx').value, +$('sy').value, +$('sz').value];
@@ -278,7 +413,7 @@ const rstBtn = new Map();
 for (const el of ctlEls) {
   const b = document.createElement('button'); b.className = 'rst'; b.type = 'button'; b.textContent = '↺';
   b.title = 'reset to the starting value'; b.onclick = () => resetEls([el]);
-  (el.type === 'checkbox' ? el.parentElement : ($(el.id + '_v') || el)).after(b); rstBtn.set(el, b);
+  (el.type === 'checkbox' ? el.parentElement : ($(el.id + '_v') ? $(el.id + '_v').closest('.vw') : el)).after(b); rstBtn.set(el, b);
 }
 for (const sec of sections) {
   const isPal = sec.name === 'Palette'; if (!sec.els.length && !isPal) continue;
@@ -292,7 +427,7 @@ function resetEls(els){
   for (const el of els) {
     if (!changed(el)) continue; const d = defOf(el);
     if (el.type === 'checkbox') el.checked = !!d; else el.value = d ?? '';
-    const out = $(el.id + '_v'); if (out) out.textContent = fmt(+el.value);
+    const out = $(el.id + '_v'); if (out) put(out, fmt(+el.value));
     if (el.dataset.k === 'rotate') patch.rotate = [+$('rx').value, +$('ry').value, +$('rz').value];
     else patch[el.dataset.k] = d;
   }
