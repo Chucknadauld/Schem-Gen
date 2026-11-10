@@ -166,7 +166,7 @@ def install_font(family: str, dest_dir: Path | None = None) -> Path:
     return dest
 
 
-def preview_sheet(fonts: list[FontInfo], text: str = "Chuck0mode", size: int = 36, columns: int = 2) -> Any:
+def preview_sheet(fonts: list[FontInfo], text: str = "Schem Gen", size: int = 36, columns: int = 2) -> Any:
     """A PNG sheet: every font renders `text`, labelled, so you can pick one by eye."""
     from PIL import Image, ImageDraw, ImageFont
 

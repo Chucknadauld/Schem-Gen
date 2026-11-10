@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# One-time setup. Run from inside the schemgen/ folder: ./setup.sh
+# Development setup. Run from the repository root: ./setup.sh
+#   ./setup.sh              Python environment + tests
+#   ./setup.sh --reference  also clone ObjToSchematic v1 into reference/ (only needed to compare
+#                           against the original TypeScript; not needed to use or test schemgen)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,23 +11,15 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -d reference/ObjToSchematic ]; then
+if [ "${1:-}" = "--reference" ] && [ ! -d reference/ObjToSchematic ]; then
   mkdir -p reference
   git clone --depth 1 https://github.com/LucasDower/ObjToSchematic.git reference/ObjToSchematic
 fi
 
-# 2. Python env + deps (so the first session doesn't burn prompts on installs)
-uv python install 3.12 >/dev/null 2>&1 || true
 uv sync --group dev
-mkdir -p out
-
-if [ ! -d .git ]; then
-  git init -q
-  git add -A
-  git commit -qm "schemgen: starter (spec, reference assets, config)"
-fi
-
-# 4. Sanity
 uv run pytest -q
+
 echo
-echo "Ready. Drop any STL you want as a second test model into samples/, then:"
+echo "Ready. Try:"
+echo "    uv run schemgen convert samples/skull.obj -o out/skull --render all --report"
+echo "    uv run schemgen studio samples/skull.obj"

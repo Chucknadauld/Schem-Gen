@@ -247,7 +247,7 @@ class ArtSession:
         fonts = catalogue(system=False)
         if self._sheet_cache and self._sheet_cache[0] == text:
             return self._sheet_cache[1]
-        img = preview_sheet(fonts, text or "Chuck0mode", size=30, columns=1)
+        img = preview_sheet(fonts, text or "Schem Gen", size=30, columns=1)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         self._sheet_cache = (text, buf.getvalue())

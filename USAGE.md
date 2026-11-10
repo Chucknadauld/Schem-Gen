@@ -11,7 +11,7 @@ run produces goes into **one folder, `out/NAME/`**:
 
 | file | what it is |
 |---|---|
-| `NAME.litematic` | the schematic. Copy to `~/Library/Application Support/minecraft/schematics/` and load it with Litematica (or `//schem load` in FAWE). |
+| `NAME.litematic` | the schematic. Copy to Minecraft's `schematics/` folder (macOS: `~/Library/Application Support/minecraft/schematics/`, Windows: `%APPDATA%\.minecraft\schematics\`, Linux: `~/.minecraft/schematics/`) or pass `--install`, then load it with Litematica (or `//schem load` in FAWE). |
 | `png/iso.png`, `png/top.png`, `png/north …west.png` | previews (`--render all`). Look at these before you place anything. |
 | `viewer.html` | always written: open it in a browser and fly around the build (orbit, zoom, layer slider). |
 | `report.txt` | what to gather: full shulkers, full stacks, loose blocks per block type, then the total (`--report`). `report.json` is the same data for the tool. |
@@ -140,13 +140,13 @@ A separate tool for flat builds: words in any font, or a picture, one block thic
 Same exporters, previews, report and "copy to Minecraft" as the model pipeline.
 
 ```sh
-schemgen art-studio "Chuck0mode"                 # live editor in the browser (port 8767)
-schemgen art "Chuck0mode" --font Bangers --height 69 --outline black_concrete --outline-width 2 \
+schemgen art-studio "Schem Gen"                 # live editor in the browser (port 8767)
+schemgen art "Schem Gen" --font Bangers --height 69 --outline black_concrete --outline-width 2 \
     --facing east --temp netherrack --floor netherrack            # a wall on the west world border
-schemgen art "Chuck0mode" --corner nw --split 50                  # wraps around the NW border corner
-schemgen art --image logo.png --orientation flat --facing northeast --palette chuck   # floor art, rotated 45°
+schemgen art "Schem Gen" --corner nw --split 50                  # wraps around the NW border corner
+schemgen art --image logo.png --orientation flat --facing northeast --palette wool   # floor art, rotated 45°
 schemgen art "HI" --image logo.png --image-mode stencil --fill gold_block --height 30
-schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik Pixels"
+schemgen fonts list | preview --text "Hello" -o out/fonts.png | install "Rubik Pixels"
 ```
 
 - **Size**: `--height` (default 69) or `--width`; the other follows the shape of the text (`--size-by height|width`).
@@ -167,7 +167,7 @@ schemgen fonts list | preview --text "Chuck" -o out/fonts.png | install "Rubik P
 - **Special blocks**: anvils, enchanting table, respawn anchor, heavy core and ender chest are in the atlas (drawn as
   cubes in previews). `schemgen/atlas/data/extra-blocks.json` lists them; `schemgen atlas add --jar CLIENT.jar` refreshes.
 - **Fonts**: 106 bundled (bold, graffiti, horror, retro, sci-fi, pixel, script, stencil, western), everything installed on
-  your Mac, anything in `~/.schemgen/fonts/`, and two built-in pixel fonts: `pixel` (5×7) and `pixel 3x5` (the smallest
+  your system, anything in `~/.schemgen/fonts/`, and two built-in pixel fonts: `pixel` (5×7) and `pixel 3x5` (the smallest
   readable text, 5 blocks high). Pixel fonts only scale in whole steps (7, 14, 21… or 5, 10, 15…) unless you tick
   stretch; TrueType fonts take any height. `schemgen fonts preview` draws them all.
 - Previews: with a temp layer the front view only shows netherrack (as in the game); `png/design.png` shows the design alone,

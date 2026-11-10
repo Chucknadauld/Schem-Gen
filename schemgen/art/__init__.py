@@ -3,7 +3,7 @@ thicker) wall or floor piece → the usual exporters, previews and report.
 
 Pipeline: `ArtConfig` → `canvas.compose` (2-D block grid) → `place.place` (world coordinates)
 → `BlockGrid`. Colour pictures go through the normal voxel modifiers + block assignment with
-the configured palette, so dithering, smoothness and the chuck palette all apply.
+the configured palette, so dithering, smoothness and your palette all apply.
 """
 
 from __future__ import annotations

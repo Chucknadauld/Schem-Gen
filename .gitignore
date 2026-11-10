@@ -10,3 +10,10 @@ out/
 reference/ObjToSchematic/node_modules/
 reference/ObjToSchematic/dist/
 .DS_Store
+
+# local-only: personal models and the read-only ObjToSchematic checkout (./setup.sh clones it)
+myfiles/
+reference/
+*.egg-info/
+dist/
+build/

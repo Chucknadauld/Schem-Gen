@@ -2,7 +2,17 @@
 name = "schem-gen"
 version = "0.1.0"
 description = "Schem Gen: 3D model -> Minecraft schematic pipeline (ObjToSchematic recreation)"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Chuck Nadauld" }]
 requires-python = ">=3.11"
+keywords = ["minecraft", "schematic", "litematica", "voxel", "objtoschematic"]
+classifiers = [
+    "License :: OSI Approved :: BSD License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Games/Entertainment",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
@@ -14,6 +24,10 @@ dependencies = [
     "tqdm>=4",
     "opensimplex>=0.4",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Chucknadauld/Schem-Gen"
+Issues = "https://github.com/Chucknadauld/Schem-Gen/issues"
 
 [project.scripts]
 schemgen = "schemgen.cli:main"

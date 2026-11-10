@@ -326,7 +326,7 @@ for (const d of document.querySelectorAll('details.sec')) {
   d.addEventListener('toggle', () => { try { localStorage.setItem('sgArtSec:' + d.dataset.sec, d.open ? '1' : '0'); } catch (e) {} });
 }
 // --- fonts ------------------------------------------------------------------------------------
-const sampleText = () => (($('text').value || 'Chuck0mode').split('\n')[0].trim() || 'Chuck0mode').slice(0, 40);
+const sampleText = () => (($('text').value || 'Schem Gen').split('\n')[0].trim() || 'Schem Gen').slice(0, 40);
 let galleryTimer = null, galleryText = null;
 function refreshGallery(force){
   const t = sampleText(); if (!force && t === galleryText) return; galleryText = t;

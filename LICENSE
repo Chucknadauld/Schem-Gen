@@ -30,8 +30,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
+Third-party material
+
 This project is a Python recreation of the conversion engine of ObjToSchematic
 (https://github.com/LucasDower/ObjToSchematic) by Lucas Dower, BSD-3-Clause.
-The vanilla texture atlas, the v1 palette presets, the model ignore list and
-the skull sample in `assets/` and `samples/` are taken from that project; its
-licence is reproduced in `assets/LICENSE.ObjToSchematic`.
+The vanilla texture atlas and the model ignore list in `schemgen/atlas/data/`,
+the v1 palette presets in `schemgen/palettes/` and the skull sample in
+`samples/` are taken from that project; its licence is reproduced in
+`schemgen/atlas/data/LICENSE.ObjToSchematic`.
+
+The fonts in `schemgen/art/fonts/` are from Google Fonts under the SIL Open
+Font License 1.1 or the Apache License 2.0 (`OFL.txt`, `LICENSE-Apache-2.0.txt`
+and `fonts.json` in that folder). three.js in `schemgen/vendor/` is MIT
+(`LICENSE-three.txt`).
+
+Minecraft block textures in the atlas sheet are the property of Mojang AB.
+This project is not affiliated with or endorsed by Mojang or Microsoft.

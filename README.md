@@ -1,22 +1,46 @@
 # Schem Gen
 
-A scriptable Python recreation of the [ObjToSchematic](https://github.com/LucasDower/ObjToSchematic)
-conversion engine: 3D model → voxels → Minecraft blocks → `.litematic` / `.schem` / JSON, with
-PNG previews and a block report in shulker boxes. numpy-first, built for large builds
-(hundreds of blocks per axis, millions of voxels).
+Turn a 3D model, a picture or a line of text into a Minecraft schematic.
 
-Status: **phases 1–3 complete** — see `PROGRESS.md` for the gate reports and the list of
-documented deviations from ObjToSchematic v1.
+Schem Gen is a scriptable Python recreation of the
+[ObjToSchematic](https://github.com/LucasDower/ObjToSchematic) conversion engine: 3D model →
+voxels → Minecraft blocks → `.litematic` / `.schem` / `.nbt` / `.mcfunction` / glTF, with PNG
+previews, a 3D viewer and a block report counted in shulker boxes. It is numpy-first and built
+for large builds (hundreds of blocks per axis, millions of voxels). Targets Minecraft Java 1.20+.
 
-**New here? Read `USAGE.md`** — a one-page guide to the workflow and every flag.
-For interactive tuning run `schemgen studio MODEL`: a local page with live sliders, a palette
-editor with per-block bias, and one-click export of a reproducible `project.yaml`.
+![The sample skull converted at 120 blocks long](docs/img/skull.png)
+
+- **`schemgen convert`**: model → schematic, previews and a material list in one command.
+- **`schemgen studio`**: a local browser page with live sliders, a palette editor with per-block
+  bias, and one-click export of a reproducible `project.yaml`.
+- **`schemgen art`** / **`art-studio`**: flat text and picture builds (walls, floors, ceilings)
+  in any of 106 bundled fonts.
+- **Palettes**: build only from the blocks you have; presets, globs, or a palette made from a
+  previous build's report.
+- **Python hooks** at every stage, mirroring ObjToSchematic's Lua scripting API.
+
+![Text built from gold blocks with a black concrete outline](docs/img/art.png)
+
+**New here? Read [USAGE.md](USAGE.md)**, a one-page guide to the workflow and every flag.
 
 ## Install
 
+Needs Python 3.11 or newer.
+
 ```sh
-uv sync --group dev          # or: pip install -e .
+git clone https://github.com/Chucknadauld/Schem-Gen.git
+cd Schem-Gen
+uv sync                      # or: pip install -e .
 uv run schemgen --help
+```
+
+Or straight from GitHub: `pip install git+https://github.com/Chucknadauld/Schem-Gen.git`.
+
+Try it on the bundled sample:
+
+```sh
+uv run schemgen convert samples/skull.obj -o out/skull --render all --report
+uv run schemgen studio samples/skull.obj
 ```
 
 ## CLI
@@ -56,7 +80,7 @@ Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png
 (Meteor Client), `--region-max 256` splits a huge `.litematic` into regions,
 `--mc-version 1.21` sets the DataVersion.
 
-Defaults are ObjToSchematic's UI defaults: axis `y`, size `80`, `ray` voxeliser, multisampling
+Defaults follow ObjToSchematic's UI: axis `y`, size `80`, `ray` voxeliser, multisampling
 on, overlap `average`, voxel modifiers `quantise 32` + `dither ordered 32`, palette `all`,
 smoothness `0.2`, contextual averaging on, fallable `replace_falling`, lighting off.
 
@@ -67,7 +91,7 @@ input: models/buddha.stl
 preprocess: [swap_yz, center]
 voxelise: {constraint_axis: y, size: 250, algorithm: bvh_ray, multisample: true}
 voxel_modifiers:
-  - quantise: {factor: 5}
+  - quantise: {factor: 32}
   - dither: {mode: ordered, magnitude: 32}
 assign:
   palette: survival-cheap          # preset, path to a palette .json, or an inline list
@@ -196,9 +220,19 @@ same way on meshes: `--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
 ## Development
 
 ```sh
+./setup.sh                   # uv sync --group dev + tests
 uv run pytest -q
 uv run ruff check . && uv run mypy schemgen
-uv run schemgen convert samples/skull.obj -o out/skull.litematic --render all --report
 ```
 
-The reference TypeScript implementation lives in `reference/ObjToSchematic/` (BSD-3, read-only).
+`docs/SPEC.md` is the original design brief and `docs/PROGRESS.md` records what was built and
+where it deliberately differs from ObjToSchematic v1. `./setup.sh --reference` clones the
+original TypeScript implementation into `reference/` for side-by-side comparison; it is not
+needed to use or test Schem Gen.
+
+## Credits and licence
+
+BSD 3-Clause, see [LICENSE](LICENSE). The algorithms, the vanilla atlas, the v1 palettes and the
+skull sample come from [ObjToSchematic](https://github.com/LucasDower/ObjToSchematic) by Lucas
+Dower (BSD 3-Clause). Bundled fonts are from Google Fonts (OFL / Apache 2.0) and the viewer uses
+[three.js](https://threejs.org) (MIT). Not affiliated with Mojang or Microsoft.

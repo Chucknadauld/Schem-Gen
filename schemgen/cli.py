@@ -722,7 +722,7 @@ def cmd_fonts(args: argparse.Namespace) -> int:
             fonts = [f for f in fonts if f.category == args.category]
         if args.names:
             fonts = [f for f in fonts if any(resolve_font(n) == f.ref for n in args.names)]
-        sheet = preview_sheet(fonts, args.text or "Chuck0mode", size=args.size or 36)
+        sheet = preview_sheet(fonts, args.text or "Schem Gen", size=args.size or 36)
         out = Path(args.output[0]) if args.output else Path("out") / "fonts.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         sheet.save(out)
@@ -754,7 +754,7 @@ def cmd_art_studio(args: argparse.Namespace) -> int:
             return 0
     cfg = art_config_from_args(args)
     if not cfg.art.text.strip() and not cfg.art.image:
-        cfg.art.text = "Chuck0mode"
+        cfg.art.text = "Schem Gen"
     serve(cfg, port=args.port, open_browser=False if args.no_open else None, project=None)
     return 0
 
@@ -865,7 +865,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--category", help="bold|graffiti|horror|retro|scifi|pixel|script|stencil|western|fancy|user|system"
     )
     p.add_argument("--system", action="store_true", help="include the fonts installed on this computer")
-    p.add_argument("--text", help="preview: sample text (default Chuck0mode)")
+    p.add_argument("--text", help="preview: sample text (default Schem Gen)")
     p.add_argument("--size", type=int, help="preview: pixel size (default 36)")
     p.add_argument("-o", "--output", action="append", help="preview: PNG path (default out/fonts.png)")
     p.set_defaults(func=cmd_fonts)
