@@ -1,4 +1,4 @@
-"""Block-grid modifiers: replace, restrict, merge_rare, strip_unsupported, script (SPEC §6)."""
+"""Block-grid modifiers: replace, restrict, merge_rare, strip_unsupported, script."""
 
 from __future__ import annotations
 

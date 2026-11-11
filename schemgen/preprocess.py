@@ -1,4 +1,4 @@
-"""Mesh-space preprocessing ops (SPEC §2). Every op is a pure numpy transform on `Mesh.verts`.
+"""Mesh-space preprocessing ops. Every op is a pure numpy transform on `Mesh.verts`.
 
 An op is a dict with a single key (`{rotate: [90, 0, 0]}`, `{swap_yz: true}`, `{script: p.py}`)
 or a bare string for flag-like ops (`"center"`). CLI strings `rotate=90,0,0` are parsed by

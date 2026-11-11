@@ -1,4 +1,4 @@
-"""Python script API mirroring ObjToSchematic's Lua scripting (SPEC §6).
+"""Python script API mirroring ObjToSchematic's Lua scripting.
 
 A voxel script defines `apply(vx, ctx)`, a block script `apply(bl, ctx)`; both may return
 nothing (edits happen in place) or a new API object / grid. Positions are 3-tuples of ints —

@@ -1,4 +1,4 @@
-"""schemgen — 3D model → Minecraft schematic pipeline (ObjToSchematic recreation). See SPEC.md.
+"""schemgen — 3D model → Minecraft schematic pipeline (ObjToSchematic recreation).
 
 Typical library use::
 

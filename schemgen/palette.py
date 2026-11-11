@@ -1,4 +1,4 @@
-"""Palettes / block templates (SPEC §7).
+"""Palettes / block templates.
 
 A palette file is JSON:
     {"version": 1, "name": "obsidian-and-greys",

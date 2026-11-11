@@ -225,8 +225,8 @@ uv run pytest -q
 uv run ruff check . && uv run mypy schemgen
 ```
 
-`docs/SPEC.md` is the original design brief and `docs/PROGRESS.md` records what was built and
-where it deliberately differs from ObjToSchematic v1. `./setup.sh --reference` clones the
+[docs/differences-from-objtoschematic.md](docs/differences-from-objtoschematic.md) lists where
+Schem Gen deliberately differs from ObjToSchematic v1. `./setup.sh --reference` clones the
 original TypeScript implementation into `reference/` for side-by-side comparison; it is not
 needed to use or test Schem Gen.
 

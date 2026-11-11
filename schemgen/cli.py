@@ -1,4 +1,4 @@
-"""Command-line interface (SPEC §11).
+"""Command-line interface.
 
 schemgen convert model.obj -o build.litematic --size 120 --palette wool --render all --report
 schemgen convert --config project.yaml

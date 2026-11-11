@@ -1,4 +1,4 @@
-"""Interior fill / hollowing on a VoxelGrid (SPEC §3 `fill_interior`, §4 `hollow_fill`)."""
+"""Interior fill / hollowing on a VoxelGrid (`fill_interior`, `hollow_fill`)."""
 
 from __future__ import annotations
 

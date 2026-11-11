@@ -1,4 +1,4 @@
-"""One config describes a whole run (SPEC §11). Loadable from YAML/JSON, overridable by CLI flags.
+"""One config describes a whole run. Loadable from YAML/JSON, overridable by CLI flags.
 
 Defaults are the v1 UI defaults: axis y, size 80, `ray` voxeliser, multisample on, overlap
 average, voxel modifiers `quantise 32` + `dither ordered 32`, palette `all`, smoothness 0.2,

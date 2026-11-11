@@ -1,1 +1,1 @@
-"""Block-grid modifiers (phase 2)."""
+"""Block-grid modifiers."""
