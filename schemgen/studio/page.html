@@ -52,11 +52,21 @@ details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
 .rst.on{display:inline-block}
 h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1px solid #fc6;border-radius:4px;padding:1px 6px}
 #resetAll{display:none;background:#5a4a1e}
+#drop{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(20,40,70,.75);border:4px dashed #8cf;font-size:22px;color:#fff;pointer-events:none}
+#drop.on{display:flex}
+#empty{position:fixed;left:0;top:0;right:var(--pw);bottom:0;display:none;align-items:center;justify-content:center;text-align:center;color:#bbb;font-size:16px;line-height:1.6;z-index:3;pointer-events:none}
+#empty.on{display:flex}
+#empty>div{background:rgba(0,0,0,.6);padding:18px 26px;border-radius:10px;color:#eee}
+#empty b{color:#fff;font-size:20px}
+#empty .hint{color:#bbb}
+#warn{color:#fc6;font-size:11px;white-space:pre-wrap}
 #resetAll.on{display:inline-block}
 </style>
 <!--THREE_IMPORTMAP--></head>
 <body>
 <div id="view"></div>
+<div id="empty"><div><b>Drop a 3D model anywhere</b><br>.glb · .gltf · .obj (+ .mtl and textures) · .stl · .vox · .png · a folder or .zip<br><span class="hint">or use “open model…” in the side menu</span></div></div>
+<div id="drop">drop to load this model</div>
 <div id="status"><b id="model"></b> <span id="dims"></span><br><span id="msg" class="busy">loading…</span>
 <br><label title="a grid on the ground (y = 0, the bottom layer of the build): faint lines every block, bold lines every N blocks (pick N). View only, not part of the export"><input type="checkbox" id="groundGrid" checked> ground grid</label> <select id="gridCell" title="bold grid lines every N blocks (16 = one chunk)"><option value="1">1×1</option><option value="8">8×8</option><option value="16" selected>16×16</option><option value="32">32×32</option><option value="64">64×64</option><option value="128">128×128</option></select> <label title="off = flat average colours, only for checking the colour match"><input type="checkbox" id="textured" checked> Minecraft textures</label></div>
 <div id="snaps">
@@ -70,6 +80,8 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 </div>
 <div id="resizer" title="drag to resize the side menu"></div>
 <div id="panel">
+<div class="row"><button id="openModel" title="pick a model file (for .obj pick the .mtl and textures too) — or just drag files onto the page">open model…</button><button class="sec" id="newTab" title="open another empty studio in a new browser tab (same as running schemgen studio again)">new tab</button><input type="file" id="modelFile" multiple hidden></div>
+<div id="upMsg" class="hint"></div>
 <div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
 <h3>Saved</h3>
 <div class="row"><input type="text" id="projName" placeholder="name this version" style="flex:1;width:auto"><button id="saveProj" title="save the model and every setting under this name">save</button></div>
@@ -119,6 +131,7 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <div id="palMsg" class="hint"></div>
 
 <h3>Blocks needed</h3>
+<div id="warn"></div>
 <div id="report"></div>
 
 <h3>Export</h3>
@@ -486,16 +499,63 @@ $('export').onclick = async () => { $('expMsg').textContent = 'exporting full ru
     + `\nreproduce with: schemgen convert --config ${r.project}`); };
 $('install').onchange = () => { $('installDir').style.opacity = $('install').checked ? 1 : .4; };
 
+// --- models: drag files / a folder / a zip onto the page, or "open model…" --------------------------
+async function filesFromDrop(dt){
+  const out = [], walk = async (entry, prefix) => {
+    if (entry.isFile) { out.push([prefix + entry.name, await new Promise((ok, bad) => entry.file(ok, bad))]); return; }
+    const reader = entry.createReader(); let batch;
+    do { batch = await new Promise((ok, bad) => reader.readEntries(ok, bad)); for (const e of batch) await walk(e, prefix + entry.name + '/'); } while (batch.length);
+  };
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) { for (const e of entries) await walk(e, ''); }
+  else for (const f of dt.files) out.push([f.name, f]);
+  return out;
+}
+async function uploadModel(files){
+  if (!files.length) return;
+  const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const total = files.reduce((n, [, f]) => n + f.size, 0); let sent = 0;
+  try {
+    for (const [name, f] of files) {
+      $('upMsg').textContent = `uploading ${name} (${Math.round(100 * sent / Math.max(total, 1))}%)…`;
+      const r = await (await fetch(`/api/upload?token=${token}&name=${encodeURIComponent(name)}`, {method: 'POST', body: f})).json();
+      if (r.error) throw new Error(r.error); sent += f.size;
+    }
+    $('upMsg').textContent = 'opening…';
+    const r = await (await fetch('/api/upload/done', {method: 'POST', body: JSON.stringify({token})})).json();
+    if (r.error) throw new Error(r.error);
+    $('upMsg').textContent = 'saved as ' + r.model;
+  } catch (e) { $('upMsg').textContent = String(e.message || e); }
+}
+let dragDepth = 0;
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('drop').classList.add('on'); });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $('drop').classList.remove('on'); } });
+addEventListener('drop', async e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('drop').classList.remove('on');
+  uploadModel(await filesFromDrop(e.dataTransfer)); });
+$('openModel').onclick = () => $('modelFile').click();
+$('modelFile').onchange = () => { uploadModel([...$('modelFile').files].map(f => [f.name, f])); $('modelFile').value = ''; };
+$('newTab').onclick = async () => {
+  const w = window.open('about:blank', '_blank');   // opened inside the click so it is not blocked as a pop-up
+  const r = await (await fetch('/api/new', {method: 'POST', body: '{}'})).json();
+  if (r.error) { if (w) w.close(); $('upMsg').textContent = r.error; return; }
+  if (w) w.location = r.url; else $('upMsg').textContent = 'new studio: ' + r.url;
+};
+
 // --- polling ----------------------------------------------------------------------------------
 async function poll(){
   try {
     const s = await (await fetch('/api/state')).json(); state = s; if (s.defaults) defaults = s.defaults;
-    $('model').textContent = s.model; renderSaved(s);
+    $('model').textContent = s.model || 'no model yet'; renderSaved(s);
+    $('empty').classList.toggle('on', !s.model_path); $('warn').textContent = (s.warnings || []).join('\n');
+    if (s.model) document.title = s.model + ' · Schem Gen studio';
     if (s.model_path !== lastModel) {   // first load, or switched to another saved project
       lastModel = s.model_path; fitted = false;
       const base = s.project || s.model.replace(/\.[^.]+$/, ''); $('expName').value = base; $('projName').value = base;
     } $('installDir').textContent = '→ ' + s.install_dir; $('msg').textContent = s.error || glError || (s.busy ? s.message + '…' : `ok · match ${(s.timings.match||0).toFixed(2)}s`);
     $('msg').className = (s.error || glError) ? 'err' : (s.busy ? 'busy' : '');
+    if (!s.model_path && !s.busy && !s.error) $('msg').textContent = 'drop a model to start';
     if (s.scan) renderScan(s.scan);
     if (s.dims) $('dims').textContent = `${s.dims[0]}×${s.dims[1]}×${s.dims[2]} · ${s.total.toLocaleString()} blocks · ${s.types} types`;
     if (!atlasList.length) { atlasList = s.atlas; buildGrid(); if (!$('expName').value) $('expName').value = s.model.replace(/\.[^.]+$/, ''); }
@@ -507,7 +567,7 @@ async function poll(){
       renderReport(s.report);
       $('yaml').textContent = s.yaml;
       refreshResets();
-      showBlocks(await (await fetch('/api/blocks')).json());
+      if (s.model_path) showBlocks(await (await fetch('/api/blocks')).json());
     }
   } catch (e) { $('msg').textContent = 'server gone? ' + e; $('msg').className = 'err'; }
   setTimeout(poll, state && state.busy ? 250 : 700);

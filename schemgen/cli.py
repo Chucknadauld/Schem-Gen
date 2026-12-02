@@ -490,10 +490,13 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_studio(args: argparse.Namespace) -> int:
     from .studio import find_project, list_projects, project_model, projects_dir, serve
 
+    if not args.input and not args.list:  # empty studio: drop models onto the page
+        serve(None, config_from_args(args), port=args.port, open_browser=False if args.no_open else None)
+        return 0
     if not args.input:
         saved = list_projects()
         if not saved:
-            print(f"No saved projects yet ({projects_dir()}). Start one with: schemgen studio MODEL")
+            print(f"No saved projects yet ({projects_dir()}). Start one with: schemgen studio")
             print("then press 'save' in the studio's Saved section.")
             return 0
         print(f"Saved projects ({projects_dir()}):")
@@ -869,8 +872,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "input",
         nargs="?",
-        help="model file, a saved project name, or a project.yaml; omit to list saved projects",
+        help="model file, a saved project name, or a project.yaml; omit for an empty studio "
+        "(drag models onto the page)",
     )
+    p.add_argument("--list", action="store_true", help="list saved projects and exit")
     p.add_argument("--port", type=int)
     p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     for add in (_add_import_args, _add_voxelise_args, _add_assign_args):

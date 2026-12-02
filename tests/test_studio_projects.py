@@ -102,7 +102,7 @@ def test_save_list_and_switch_projects(tmp_path):
 
 
 def test_cli_lists_and_opens_saved_projects(tmp_path, monkeypatch, capsys):
-    assert cli.main(["studio"]) == 0
+    assert cli.main(["studio", "--list"]) == 0
     assert "No saved projects yet" in capsys.readouterr().out
     model = _obj(tmp_path)
     session = StudioSession(model, _base())
@@ -110,7 +110,7 @@ def test_cli_lists_and_opens_saved_projects(tmp_path, monkeypatch, capsys):
     session.update({"contrast": 1.4})
     _settle(session)
     session.save_project("keeper")
-    assert cli.main(["studio"]) == 0
+    assert cli.main(["studio", "--list"]) == 0
     out = capsys.readouterr().out
     assert "keeper" in out and "cube.obj" in out
 

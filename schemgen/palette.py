@@ -8,7 +8,8 @@ A palette file is JSON:
      "stock": {"minecraft:obsidian": 5000}}
 
 `stock` (optional) is how many of each item you own; a build never uses more than that
-(see `stock.py`). Blocks without an entry are unlimited.
+(see `stock.py`). Blocks without an entry are unlimited. `"stock_from": "stash"` borrows another
+palette's stock (the studio uses it for hand-picked blocks, so fresh counts are always used).
 
 Globs are expanded against the atlas's block list (in atlas order). Presets live in
 `schemgen/palettes/*.json`; v1's `all`, `colourful`, `greyscale` and `schematic-friendly`
@@ -192,7 +193,11 @@ def resolve_palette(
     if not names:
         raise ValueError(f"palette {pname!r} is empty after resolving against atlas {atlas.name!r}")
     bias = {namespace_block(str(k)): float(v) for k, v in (definition.get("bias") or {}).items()}
-    stock = {namespace_block(str(k)): int(v) for k, v in (definition.get("stock") or {}).items()}
+    stock_src: dict[str, Any] = {}
+    if definition.get("stock_from"):
+        stock_src.update(_load_definition(definition["stock_from"], search_dirs).get("stock") or {})
+    stock_src.update(definition.get("stock") or {})
+    stock = {namespace_block(str(k)): int(v) for k, v in stock_src.items()}
     return Palette(pname, names, warnings, {k: v for k, v in bias.items() if k in names}, stock)
 
 

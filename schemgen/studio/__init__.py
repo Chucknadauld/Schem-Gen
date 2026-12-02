@@ -133,6 +133,16 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
     return s
 
 
+def _has_stock(name: str, base: Config) -> bool:
+    from ..palette import _load_definition
+    from ..userconfig import palette_search_dirs
+
+    try:
+        return bool(_load_definition(name, palette_search_dirs(base)).get("stock"))
+    except (OSError, ValueError):
+        return False
+
+
 def _is_merge_rare(mod: Any) -> bool:
     return mod == "merge_rare" or (isinstance(mod, dict) and "merge_rare" in mod)
 
@@ -187,6 +197,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
             "include": list(pal["blocks"]),
             "bias": pal.get("bias") or {},
         }
+        if _has_stock(str(palette_spec["name"]), base):  # hand-picked blocks keep the stock limits
+            palette_spec["stock_from"] = palette_spec["name"]
     else:
         palette_spec = pal.get("name") or "all"
     cfg.assign = replace(
@@ -284,12 +296,15 @@ def list_projects(kind: str = "model") -> list[dict[str, Any]]:
 
 
 class StudioSession:
-    def __init__(self, model: str | Path, base: Config) -> None:
+    def __init__(self, model: str | Path | None, base: Config) -> None:
         self.mesh: Mesh | None = None
+        self.model: Path | None = None
+        self.launcher: Any = None  # () -> url of a new, empty studio (the "new tab" button)
         self.vox_grid: VoxelGrid | None = None
         self.project: str | None = None  # saved-project name this session was opened from / saved as
         self._open_request: tuple[Path, Config, str | None] | None = None
-        self._load(Path(model), base)
+        self._keep_settings = False  # a dropped model keeps the current settings
+        self._load(Path(model) if model is not None else None, base)
         self.lock = threading.Lock()
         self.pending: dict[str, Any] | None = dict(self.settings)
         self.event = threading.Event()
@@ -302,6 +317,7 @@ class StudioSession:
         self.payload: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
         self.exports: list[str] = []
+        self.warnings: list[str] = []
         self.scan: dict[str, Any] = dict(NO_SCAN)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
@@ -310,8 +326,9 @@ class StudioSession:
         self._thread.start()
         self.event.set()
 
-    def _load(self, model: Path, base: Config) -> None:
-        """Load `model` with `base` settings (startup, or switching to a saved project)."""
+    def _load(self, model: Path | None, base: Config) -> None:
+        """Load `model` with `base` settings (startup, or switching to a saved project).
+        `None` starts an empty studio that waits for a dropped model."""
         from ..pipeline import is_vox_input
 
         self.model = model
@@ -321,7 +338,9 @@ class StudioSession:
         probe.input = str(model)
         mesh: Mesh | None = None
         vox: VoxelGrid | None = None
-        if is_vox_input(probe):
+        if model is None:
+            pass
+        elif is_vox_input(probe):
             from ..importers.vox import load_vox
 
             vox = load_vox(model)
@@ -342,6 +361,8 @@ class StudioSession:
     def save_project(self, name: str) -> Path:
         import yaml
 
+        if self.model is None:
+            raise ValueError("drop a model in first")
         name = _safe_name(name)
         d = projects_dir()
         d.mkdir(parents=True, exist_ok=True)
@@ -364,6 +385,16 @@ class StudioSession:
         model = project_model(cfg, path)
         with self.lock:
             self._open_request = (model, cfg, path.stem if path.parent == projects_dir() else None)
+            self.pending = None
+        self.event.set()
+
+    def open_model(self, model: Path) -> None:
+        """Switch to another model file, keeping the current settings except its orientation."""
+        if not model.is_file():
+            raise FileNotFoundError(str(model))
+        with self.lock:
+            self._open_request = (model, self.base, None)
+            self._keep_settings = True
             self.pending = None
         self.event.set()
 
@@ -440,11 +471,18 @@ class StudioSession:
                 self.busy = True
                 self.error = None
                 self.message = "loading model"
+                keep = copy.deepcopy(self.latest) if self._keep_settings else None
+                self._keep_settings = False
                 try:
                     self._load(req[0], req[1])
                     self.project = req[2]
-                    self.defaults = None  # reset buttons now return to the project's values
                     self.blocks = self.report = self.payload = None
+                    if keep is not None:  # orientation belongs to the old model; the look stays
+                        for k in ("rotate", "swap_yz", "mirror", "unlink", "size_xyz"):
+                            keep[k] = copy.deepcopy(self.settings[k])
+                        self.settings = self.latest = keep
+                    else:
+                        self.defaults = None  # reset buttons now return to the project's values
                     s = dict(self.settings)
                 except Exception as exc:  # noqa: BLE001
                     self.error = f"{type(exc).__name__}: {exc}"
@@ -452,6 +490,10 @@ class StudioSession:
                     self.busy = False
                     continue
             if s is None:
+                continue
+            if self.model is None:  # nothing to show until a model is dropped in
+                self.settings = s
+                self.message = "drop a model"
                 continue
             self.busy = True
             self.error = None
@@ -497,6 +539,8 @@ class StudioSession:
         bg = stage_block_modifiers(bg, cfg, self.atlas, palette)
         self.timings["match"] = time.perf_counter() - t0
         self.blocks = bg
+        self.warnings = [w for w in bg.warnings if w.startswith("stock:")]
+        assert self.model is not None
         self.report = build_report(bg, self.model.stem)
         self.payload = face_payload(bg, self.atlas)
         if not s["palette"].get("blocks"):
@@ -523,8 +567,9 @@ class StudioSession:
                 for r in self.report.rows[:40]
             ]
         return {
-            "model": self.model.name,
-            "model_path": str(self.model),
+            "model": self.model.name if self.model else "",
+            "model_path": str(self.model) if self.model else None,
+            "warnings": self.warnings,
             "project": self.project,
             "saved": list_projects(),
             "triangles": self.mesh.triangle_count if self.mesh else 0,
@@ -596,6 +641,8 @@ class StudioSession:
     ) -> dict[str, Any]:
         from ..pipeline import run, summarize
 
+        if self.model is None:
+            raise ValueError("drop a model in first")
         cfg = self.config()
         cfg.input = str(self.model)
         folder = Path(out_dir) if out_dir else Path("out")
@@ -620,6 +667,83 @@ class StudioSession:
             "install_warnings": [w for w in result.warnings if w.startswith("install:")],
             "summary": summarize(result),
         }
+
+
+# -- dropped models ----------------------------------------------------------------------------------------
+MODEL_EXTS = (".glb", ".gltf", ".obj", ".stl", ".vox", ".png", ".jpg", ".jpeg")
+
+
+def uploads_dir() -> Path:
+    """Dropped models are kept here (saved projects point at them, so they must outlive the studio)."""
+    from ..userconfig import user_dir
+
+    return user_dir() / "models"
+
+
+def _upload_folder(token: str) -> Path:
+    safe = "".join(c for c in token if c.isalnum() or c in "-_") or "upload"
+    return uploads_dir() / ".incoming" / safe[:64]
+
+
+def _safe_rel(name: str) -> Path:
+    """A dropped file's relative path (folders allowed) with no way out of its upload folder."""
+    parts = [p for p in name.replace("\\", "/").split("/") if p not in ("", ".", "..")]
+    if not parts:
+        raise ValueError("empty file name")
+    return Path(*parts)
+
+
+def store_upload(token: str, name: str, stream: Any, length: int) -> Path:
+    """Write one dropped file (streamed, `length` bytes) into the upload folder `token`."""
+    dest = _upload_folder(token) / _safe_rel(name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    left = length
+    with dest.open("wb") as f:
+        while left > 0:
+            chunk = stream.read(min(left, 1 << 20))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    return dest
+
+
+def finish_upload(token: str) -> Path:
+    """Unpack zips, move the upload to `models/<name>/` and return the model file to open
+    (3-D formats first; an image only when nothing else was dropped)."""
+    import shutil
+    import zipfile
+
+    src = _upload_folder(token)
+    if not src.is_dir():
+        raise FileNotFoundError("nothing was uploaded")
+    for z in list(src.rglob("*.zip")):
+        with zipfile.ZipFile(z) as zf:
+            for info in zf.infolist():
+                if info.is_dir() or info.filename.startswith("__MACOSX/"):
+                    continue
+                out = z.parent / z.stem / _safe_rel(info.filename)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info) as fin, out.open("wb") as fout:
+                    shutil.copyfileobj(fin, fout)
+        z.unlink()
+    files = sorted((p for p in src.rglob("*") if p.is_file()), key=lambda p: (len(p.parts), str(p)))
+    models = [p for p in files if p.suffix.lower() in MODEL_EXTS]
+    main = next((p for p in models if p.suffix.lower() not in (".png", ".jpg", ".jpeg")), None)
+    if main is None:
+        main = next((p for p in models if p.parent == src), None) or (models[0] if models else None)
+    if main is None:
+        shutil.rmtree(src, ignore_errors=True)
+        found = ", ".join(sorted({p.suffix for p in files})) or "no files"
+        raise ValueError(f"no model in what was dropped ({found})")
+    name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in main.stem).strip() or "model"
+    dest = uploads_dir() / name
+    n = 2
+    while dest.exists():
+        dest = uploads_dir() / f"{name}-{n}"
+        n += 1
+    shutil.move(str(src), str(dest))
+    return dest / main.relative_to(src)
 
 
 # -- HTTP ---------------------------------------------------------------------------------------------------
@@ -673,12 +797,30 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
 
     def do_POST(self) -> None:  # noqa: N802
+        from urllib.parse import unquote
+
         url = urlparse(self.path)
         s = self.session
         length = int(self.headers.get("Content-Length") or 0)
+        if url.path == "/api/upload":  # raw bytes of one dropped file
+            try:
+                q = parse_qs(url.query)
+                store_upload(q["token"][0], unquote(q["name"][0]), self.rfile, length)
+                self._json({"ok": True})
+            except Exception as exc:  # noqa: BLE001
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+            return
         body = json.loads(self.rfile.read(length) or b"{}")
         try:
-            if url.path == "/api/settings":
+            if url.path == "/api/upload/done":
+                model = finish_upload(str(body.get("token") or ""))
+                s.open_model(model)
+                self._json({"ok": True, "model": str(model)})
+            elif url.path == "/api/new":
+                if s.launcher is None:
+                    raise RuntimeError("this studio cannot open new tabs")
+                self._json({"ok": True, "url": s.launcher()})
+            elif url.path == "/api/settings":
                 s.update(body)
                 self._json({"ok": True})
             elif url.path == "/api/scan":
@@ -698,7 +840,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif url.path == "/api/export":
                 self._json(
                     s.export(
-                        str(body.get("name") or s.model.stem),
+                        str(body.get("name") or (s.model.stem if s.model else "build")),
                         list(body.get("formats") or ["litematic"]),
                         bool(body.get("install")),
                         body.get("out_dir"),
@@ -732,22 +874,41 @@ def _bind(
 
 
 def serve(
-    model: str | Path,
+    model: str | Path | None,
     base: Config,
     port: int | None = None,
     open_browser: bool | None = None,
     project: str | None = None,
 ) -> None:
-    session = StudioSession(model, base)
+    """Run the studio (empty when `model` is None: drop models onto the page). The page's
+    "new tab" button starts another empty studio on the next free port in this same process,
+    like running `schemgen studio` again; Ctrl-C stops them all."""
+    from ..userconfig import load_layered
+
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(m: str | Path | None, cfg: Config, explicit: int | None) -> tuple[StudioSession, str]:
+        session = StudioSession(m, cfg)
+        session.launcher = launch
+        server = _bind(session, explicit, cfg.studio.port)
+        servers.append(server)
+        return session, f"http://127.0.0.1:{server.server_address[1]}/"
+
+    def launch() -> str:
+        _session, url = start(None, load_layered(), None)
+        threading.Thread(target=servers[-1].serve_forever, daemon=True).start()
+        print(f"schemgen studio (new tab): {url}")
+        return url
+
+    session, url = start(model, base, port)
     session.project = project
-    server = _bind(session, port, base.studio.port)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"schemgen studio: {url}  (Ctrl-C to stop)")
     if open_browser if open_browser is not None else base.studio.open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
-        server.serve_forever()
+        servers[0].serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
+        for srv in servers:
+            srv.server_close()
