@@ -581,9 +581,13 @@ class StudioSession:
         from ..userconfig import default_palettes_dir
 
         clean = [namespace_block(b) for b in blocks if self.atlas.has(namespace_block(b))]
-        pal = Palette(name, clean, bias={namespace_block(k): float(v) for k, v in bias.items() if v})
         directory = (
             Path(self.base.palettes_dir).expanduser() if self.base.palettes_dir else default_palettes_dir()
+        )
+        old = directory / f"{name}.json"  # keep stock counts the editor does not show
+        stock = (json.loads(old.read_text()).get("stock") or {}) if old.exists() else {}
+        pal = Palette(
+            name, clean, bias={namespace_block(k): float(v) for k, v in bias.items() if v}, stock=stock
         )
         return pal.save(directory)
 

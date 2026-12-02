@@ -177,7 +177,12 @@ def stage_block_modifiers(bg: BlockGrid, config: Config, atlas: Atlas, palette: 
     ctx = ModifierContext(
         seed=config.seed, base_dir=Path(config.base_dir or "."), atlas=atlas, palette=palette
     )
-    return apply_block_modifiers(bg, config.block_modifiers, ctx)
+    bg = apply_block_modifiers(bg, config.block_modifiers, ctx)
+    if palette.stock:
+        from .stock import limit_to_stock
+
+        bg = limit_to_stock(bg, atlas, palette, assign_settings(config))
+    return bg
 
 
 def export_options(config: Config) -> dict[str, Any]:
@@ -356,11 +361,25 @@ def voxel_cache_key(config: Config) -> str:
     return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _palette_signature(config: Config) -> Any:
+    """Contents of a named palette file, so editing it (e.g. new stock counts) re-runs assignment."""
+    if not isinstance(config.assign.palette, str):
+        return None
+    from .palette import _load_definition
+    from .userconfig import palette_search_dirs
+
+    try:
+        return _load_definition(config.assign.palette, palette_search_dirs(config))
+    except (OSError, ValueError):
+        return None
+
+
 def block_cache_key(config: Config) -> str:
     d = config.to_dict()
     payload = {
         "voxels": voxel_cache_key(config),
         "assign": d["assign"],
+        "palette_file": _palette_signature(config),
         "block_modifiers": d["block_modifiers"],
     }
     return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()

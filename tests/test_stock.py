@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import json
+
+import numpy as np
+
+from schemgen.assign import AssignSettings, assign_blocks
+from schemgen.palette import Palette, resolve_palette
+from schemgen.stock import limit_to_stock, palette_from_stash, stash_totals, stock_item
+from tests.conftest import grid_from
+
+WHITE = "minecraft:white_concrete"
+WOOL = "minecraft:white_wool"
+SNOW = "minecraft:snow_block"
+
+
+def _counts(bg):
+    return dict(bg.counts())
+
+
+def _row(n, colour):
+    coords = [[x, 0, 0] for x in range(n)]
+    return grid_from(coords, [list(colour)] * n)
+
+
+def test_under_stock_is_untouched(atlas):
+    pal = Palette("p", [WHITE, WOOL], stock={WHITE: 100, WOOL: 100})
+    bg = assign_blocks(_row(10, atlas.colours[atlas.index[WHITE]]), atlas, pal, AssignSettings())
+    assert limit_to_stock(bg, atlas, pal, AssignSettings()) is bg
+
+
+def test_overflow_moves_to_next_best_with_stock(atlas):
+    pal = Palette("p", [WHITE, WOOL, SNOW], stock={WHITE: 4, WOOL: 3, SNOW: 100})
+    s = AssignSettings(smoothness=0.0)
+    bg = assign_blocks(_row(20, atlas.colours[atlas.index[WHITE]]), atlas, pal, s)
+    assert _counts(bg) == {WHITE: 20}
+    out = limit_to_stock(bg, atlas, pal, s)
+    c = _counts(out)
+    assert c[WHITE] == 4 and c.get(WOOL, 0) <= 3 and sum(c.values()) == 20
+    assert any("stock: moved 16 blocks" in w for w in out.warnings)
+
+
+def test_shortfall_is_reported(atlas):
+    pal = Palette("p", [WHITE, WOOL], stock={WHITE: 5, WOOL: 5})
+    s = AssignSettings()
+    out = limit_to_stock(assign_blocks(_row(14, (1, 1, 1, 1)), atlas, pal, s), atlas, pal, s)
+    c = _counts(out)
+    assert sum(c.values()) == 14 and min(c.values()) == 5  # fills both stocks, never removes blocks
+    assert any("still 4 blocks more than you have" in w for w in out.warnings)
+
+
+def test_keeps_scarce_block_where_it_matters(atlas):
+    # two voxels: one exactly white concrete, one exactly wool-ish; only 1 concrete in stock
+    w = atlas.colours[atlas.index[WHITE]]
+    wool = atlas.colours[atlas.index[WOOL]]
+    g = grid_from([[0, 0, 0], [2, 0, 0]], [list(w), list((w + wool) / 2)])
+    pal = Palette("p", [WHITE, WOOL], stock={WHITE: 1})
+    s = AssignSettings(smoothness=0.0)
+    bg = assign_blocks(g, atlas, pal, s)
+    bg = limit_to_stock(bg, atlas, pal, s)
+    names = dict(zip(map(tuple, bg.positions().tolist()), bg.names_at_positions(), strict=True))
+    assert names[(0, 0, 0)] == WHITE
+
+
+def test_moves_never_create_falling_blocks(atlas):
+    pal = Palette("p", ["minecraft:sandstone", "minecraft:sand", "minecraft:smooth_sandstone"],
+                  stock={"minecraft:sandstone": 1})  # fmt: skip
+    colour = atlas.colours[atlas.index["minecraft:sandstone"]]
+    g = _row(6, colour)  # every block floats
+    s = AssignSettings(smoothness=0.0)
+    out = limit_to_stock(assign_blocks(g, atlas, pal, s), atlas, pal, s)
+    assert "minecraft:sand" not in _counts(out)
+
+
+def test_horizontal_logs_share_stock(atlas):
+    assert stock_item("minecraft:oak_log_horizontal") == "minecraft:oak_log"
+    pal = Palette("p", ["minecraft:oak_log", "minecraft:oak_log_horizontal", "minecraft:oak_planks"],
+                  stock={"minecraft:oak_log": 3})  # fmt: skip
+    s = AssignSettings(smoothness=0.0)
+    bg = assign_blocks(_row(10, atlas.colours[atlas.index["minecraft:oak_log"]]), atlas, pal, s)
+    c = _counts(limit_to_stock(bg, atlas, pal, s))
+    assert c.get("minecraft:oak_log", 0) + c.get("minecraft:oak_log_horizontal", 0) <= 3
+
+
+def test_stash_export_to_palette(atlas, tmp_path):
+    export = {
+        "version": 2,
+        "dimensions": {
+            "minecraft:overworld": [
+                {"type": "chest", "items": {"minecraft:obsidian": 64, "minecraft:diamond_pickaxe": 1}},
+                {"type": "chest", "items": {"minecraft:obsidian": 10, "minecraft:glass": 500}},
+                {"type": "chest", "items": {"minecraft:oak_log": 7}},
+            ]
+        },
+    }
+    assert stash_totals(export)["minecraft:obsidian"] == 74
+    pal = palette_from_stash(export, atlas, "s")
+    assert pal.stock == {"minecraft:obsidian": 74, "minecraft:oak_log": 7}
+    assert "minecraft:oak_log_horizontal" in pal.blocks and "minecraft:glass" not in pal.blocks
+    p = pal.save(tmp_path)
+    assert json.loads(p.read_text())["stock"]["minecraft:obsidian"] == 74
+    again = resolve_palette(str(p), atlas)
+    assert again.stock == pal.stock and again.blocks == pal.blocks
+    assert len(palette_from_stash(export, atlas, "s", min_count=20).blocks) == 1
+
+
+def test_pipeline_applies_stock(atlas, tmp_path):
+    from schemgen.config import Config
+    from schemgen.pipeline import stage_block_modifiers
+
+    pal = Palette("p", [WHITE, WOOL], stock={WHITE: 2})
+    cfg = Config()
+    bg = assign_blocks(_row(8, atlas.colours[atlas.index[WHITE]]), atlas, pal, AssignSettings())
+    out = stage_block_modifiers(bg, cfg, atlas, pal)
+    assert _counts(out)[WHITE] == 2
+    assert np.count_nonzero(out.blocks) == 8

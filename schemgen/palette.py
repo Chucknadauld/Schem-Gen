@@ -4,7 +4,11 @@ A palette file is JSON:
     {"version": 1, "name": "obsidian-and-greys",
      "include": ["minecraft:obsidian", "minecraft:*_concrete"],
      "exclude": ["minecraft:*_glazed_terracotta"],
-     "inherit": "schematic-friendly"}
+     "inherit": "schematic-friendly",
+     "stock": {"minecraft:obsidian": 5000}}
+
+`stock` (optional) is how many of each item you own; a build never uses more than that
+(see `stock.py`). Blocks without an entry are unlimited.
 
 Globs are expanded against the atlas's block list (in atlas order). Presets live in
 `schemgen/palettes/*.json`; v1's `all`, `colourful`, `greyscale` and `schematic-friendly`
@@ -32,6 +36,8 @@ class Palette:
     blocks: list[str]  # ordered, unique, namespaced
     warnings: list[str] = field(default_factory=list)
     bias: dict[str, float] = field(default_factory=dict)  # block → error offset, negative favours the block
+    stock: dict[str, int] = field(default_factory=dict)  # item → how many you own (absent = unlimited)
+    description: str = ""
 
     def __len__(self) -> int:
         return len(self.blocks)
@@ -40,9 +46,14 @@ class Palette:
         return namespace_block(name) in self.blocks
 
     def to_json(self) -> dict[str, Any]:
-        d: dict[str, Any] = {"version": 1, "name": self.name, "include": list(self.blocks)}
+        d: dict[str, Any] = {"version": 1, "name": self.name}
+        if self.description:
+            d["description"] = self.description
+        d["include"] = list(self.blocks)
         if self.bias:
             d["bias"] = {k: float(v) for k, v in self.bias.items()}
+        if self.stock:
+            d["stock"] = {k: int(v) for k, v in self.stock.items()}
         return d
 
     def save(self, directory: str | Path) -> Path:
@@ -157,7 +168,9 @@ def resolve_palette(
     warnings: list[str] = []
     universe = atlas.names
     if isinstance(spec, Palette):
-        definition: dict[str, Any] = {"name": spec.name, "include": spec.blocks, "bias": spec.bias}
+        definition: dict[str, Any] = {
+            "name": spec.name, "include": spec.blocks, "bias": spec.bias, "stock": spec.stock
+        }
     elif isinstance(spec, dict):
         definition = dict(spec)
         definition.setdefault("name", "inline")
@@ -179,7 +192,8 @@ def resolve_palette(
     if not names:
         raise ValueError(f"palette {pname!r} is empty after resolving against atlas {atlas.name!r}")
     bias = {namespace_block(str(k)): float(v) for k, v in (definition.get("bias") or {}).items()}
-    return Palette(pname, names, warnings, {k: v for k, v in bias.items() if k in names})
+    stock = {namespace_block(str(k)): int(v) for k, v in (definition.get("stock") or {}).items()}
+    return Palette(pname, names, warnings, {k: v for k, v in bias.items() if k in names}, stock)
 
 
 def palette_from_counts(report: dict[str, Any] | str | Path, name: str = "from-counts") -> Palette:

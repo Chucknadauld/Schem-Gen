@@ -114,6 +114,25 @@ class BlockMatcher:
                 out[r] = self.blocks[np.argmin(err, axis=1)]
         return out
 
+    def errors(self, colours: AnyArray, face_vis: AnyArray) -> F32:
+        """(U,4) colours + (U,) face masks → (U,P) error of every matcher block (same formula as
+        `match`; column j is `self.blocks[j]`)."""
+        cols = self._space(np.asarray(colours, dtype=np.float64).reshape(-1, 4))
+        fv = np.asarray(face_vis, dtype=np.int64).reshape(-1)
+        out = np.empty((len(cols), len(self.blocks)), dtype=np.float32)
+        s = self.smoothness
+        for mask in np.unique(fv):
+            rows = np.flatnonzero(fv == mask)
+            ctx_col, ctx_std = self.context(int(mask))
+            ctx_col64 = ctx_col.astype(np.float64)
+            std_term = s * ctx_std.astype(np.float64)[None, :]
+            for start in range(0, len(rows), MATCH_CHUNK):
+                r = rows[start : start + MATCH_CHUNK]
+                diff = cols[r][:, None, :] - ctx_col64[None, :, :]
+                dist = (diff[..., :3] ** 2).sum(axis=-1) + self.alpha_bias * diff[..., 3] ** 2
+                out[r] = (1.0 - s) * dist + std_term + self.bias[None, :]
+        return out
+
     def match_memo(self, colours: AnyArray, face_vis: AnyArray) -> I64:
         """`match` evaluated once per unique (colour, face_vis) pair."""
         cols = np.ascontiguousarray(colours, dtype=np.float32).reshape(-1, 4)

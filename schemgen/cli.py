@@ -373,6 +373,29 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _palette_from_stash(args: argparse.Namespace, cfg: Config) -> int:
+    from .atlas import load_atlas
+    from .stock import STASH_EXCLUDE, palette_from_stash
+    from .userconfig import default_palettes_dir
+
+    if not args.name:
+        print("palette from-stash: give the export .json", file=sys.stderr)
+        return 2
+    atlas = load_atlas(args.atlas or "vanilla")
+    name = args.save_as or "stash"
+    pal = palette_from_stash(
+        args.name, atlas, name, min_count=args.min, exclude=STASH_EXCLUDE + list(args.exclude or [])
+    )
+    pal.description = (
+        f"Stash export {Path(args.name).name}: {len(pal.stock)} block types, "
+        f"{sum(pal.stock.values()):,} blocks. A build never uses more of a block than this stock."
+    )
+    directory = Path(cfg.palettes_dir).expanduser() if cfg.palettes_dir else default_palettes_dir()
+    out = pal.save(directory)
+    print(f"{out}: {len(pal)} blocks, stock for {len(pal.stock)} items ({sum(pal.stock.values()):,} blocks)")
+    return 0
+
+
 def cmd_palette(args: argparse.Namespace) -> int:
     from .atlas import load_atlas
     from .palette import list_presets, resolve_palette
@@ -395,6 +418,8 @@ def cmd_palette(args: argparse.Namespace) -> int:
             except Exception as exc:  # noqa: BLE001
                 print(f"{name:20s} error: {exc}")
         return 0
+    if args.action == "from-stash":
+        return _palette_from_stash(args, cfg)
     if not args.name:
         print("palette: NAME is required for show/preview", file=sys.stderr)
         return 2
@@ -812,9 +837,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p)
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser("palette", help="list / show / preview palettes")
-    p.add_argument("action", choices=["list", "show", "preview"])
-    p.add_argument("name", nargs="?")
+    p = sub.add_parser(
+        "palette", help="list / show / preview palettes; from-stash EXPORT.json builds one with stock counts"
+    )
+    p.add_argument("action", choices=["list", "show", "preview", "from-stash"])
+    p.add_argument("name", nargs="?", help="palette name, or the export .json for from-stash")
+    p.add_argument("--save-as", help="from-stash: palette name to write (default stash)")
+    p.add_argument("--min", type=int, default=1, help="from-stash: leave out blocks you have fewer of")
     p.add_argument("--atlas")
     p.add_argument("--include", action="append")
     p.add_argument("--exclude", action="append")
