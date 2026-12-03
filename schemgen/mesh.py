@@ -81,6 +81,9 @@ class Mesh:
     tri_uvs: F32 | None = None  # (M,3,2)
     tri_normals: F32 | None = None  # (M,3,3)
     warnings: list[str] = field(default_factory=list)
+    # files the model refers to that are not next to it (an OBJ's .mtl, its textures): without
+    # them the colours are guesses, so the studio asks for them
+    missing_files: list[str] = field(default_factory=list)
     rig: Any = None  # schemgen.pose.Rig when the model has a skeleton (dropped once posed)
     # after posing: points of the unposed model, so "size" keeps meaning the size it had at rest
     fit_ref: F32 | None = None

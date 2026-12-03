@@ -8,7 +8,7 @@ import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName,
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
-let uploading = null, msgKey = null, msgNode = null, scanKey = '';
+let uploading = null, msgKey = null, msgNode = null, scanKey = '', shownAnyway = null;
 
 let studio = null, pose = null;
 await createStudio({
@@ -54,7 +54,9 @@ window.__sgReady = true;
 
 // ---- the 3D view's message when there is nothing to show --------------------------------------
 function viewMessage(st) {
-  const key = uploading ? 'up:' + uploading : !st.model_path ? 'empty' : (st.error && !st.dims) ? 'err:' + st.error : null;
+  const missing = (st.missing || []).length ? st.model_path + '|' + st.missing.join('|') : null;
+  const key = uploading ? 'up:' + uploading : !st.model_path ? 'empty' : (st.error && !st.dims) ? 'err:' + st.error
+    : missing && missing !== shownAnyway ? 'miss:' + missing : null;
   if (key === msgKey) return msgNode;
   msgKey = key;
   if (!key) msgNode = null;
@@ -62,6 +64,14 @@ function viewMessage(st) {
   else if (key === 'empty') msgNode = h('div', null, h('h2', null, 'Drop a 3D model here'),
     h('p', { class: 'muted' }, '.glb · .gltf · .vrm · .obj (with its .mtl and textures) · .stl · .vox · .png — or a folder or .zip of them'),
     h('p', { style: { marginTop: '14px' } }, button('Choose files…', { kind: 'primary', onclick: async () => openModelFiles(await pickFiles()) })));
+  else if (key.startsWith('miss:')) {
+    const names = st.missing.map(m => m.split('/').pop());
+    msgNode = h('div', null, h('h2', null, 'This model’s colours are missing'),
+      h('p', { class: 'muted' }, `${st.model} gets its colours from ${names.join(', ')}, which ${names.length === 1 ? 'was' : 'were'} not dropped with it, so the colours you see are stand-ins.`),
+      h('p', { class: 'muted' }, `Drop ${names.length === 1 ? 'that file' : 'those files'} here (the textures too), or the model’s whole folder or .zip.`),
+      h('p', { style: { marginTop: '14px' } }, button('Choose files…', { kind: 'primary', onclick: async () => openModelFiles(await pickFiles()) }), ' ',
+        button('Show it anyway', { onclick: () => { shownAnyway = missing; studio.drawStatus(); } })));
+  }
   else msgNode = h('div', null, h('h2', null, 'That model could not be opened'), h('p', { class: 'muted' }, st.error),
     h('p', { style: { marginTop: '14px' } }, button('Choose another…', { onclick: async () => openModelFiles(await pickFiles()) })));
   return msgNode;
@@ -69,8 +79,9 @@ function viewMessage(st) {
 async function openModelFiles(files) {
   if (!files || !files.length) return;
   try {
-    await uploadFiles(files, 'api/', text => { uploading = text; studio.drawStatus(); });
-    toast('Model opened. Your colour and block settings were kept; rotation starts fresh.', { kind: 'ok' });
+    const r = await uploadFiles(files, 'api/', text => { uploading = text; studio.drawStatus(); });
+    if (r && r.added) toast(`Added ${r.added.join(', ')} to the model.`, { kind: 'ok' });
+    else toast('Model opened. Your colour and block settings were kept; rotation starts fresh.', { kind: 'ok' });
   } catch (e) { fail(e); }
   uploading = null; studio.drawStatus();
 }

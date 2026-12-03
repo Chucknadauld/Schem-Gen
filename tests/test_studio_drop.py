@@ -11,9 +11,11 @@ from schemgen import cli
 from schemgen.config import Config
 from schemgen.studio import (
     StudioSession,
+    add_to_model,
     finish_upload,
     settings_to_config,
     store_upload,
+    upload_completes,
     uploads_dir,
 )
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, write_obj
@@ -132,3 +134,32 @@ def test_hand_picked_blocks_keep_stock(tmp_path):
     assert pal.stock == {"minecraft:white_wool": 9} and "minecraft:stone" in pal.blocks
     settings["palette"]["name"] = "wool"  # a palette without stock adds nothing
     assert "stock_from" not in settings_to_config(settings, Config()).assign.palette
+
+
+def test_dropping_the_missing_mtl_and_texture_completes_the_model(tmp_path):
+    from PIL import Image
+
+    _put("lone", "statue.obj", b"mtllib statue.mtl\nusemtl skin\n" + _obj_text(tmp_path))
+    s = StudioSession(finish_upload("lone"), _base())
+    _wait(lambda: s.version > 0 and not s.busy)
+    assert s.state()["missing"] == ["statue.mtl"]
+    s.update({"saturation": 1.4, "rotate": [90.0, 0.0, 0.0]})
+    _wait(lambda: s.pending is None and not s.busy)
+
+    _put("mtl", "statue.mtl", b"newmtl skin\nKd 1 1 1\nmap_Kd tex/skin.png\n")
+    assert upload_completes("mtl", s.model, s.mesh.missing_files)
+    assert add_to_model("mtl", s.model, s.mesh.missing_files) == ["statue.mtl"]
+    v = s.version
+    s.open_model(s.model, same=True)
+    _wait(lambda: s.version > v and not s.busy)
+    assert s.state()["missing"] == ["tex/skin.png"]
+    assert s.settings["rotate"] == [90.0, 0.0, 0.0] and s.settings["saturation"] == 1.4  # nothing reset
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (2, 2), (200, 30, 30, 255)).save(buf, "PNG")
+    _put("png", "skin.png", buf.getvalue())
+    assert add_to_model("png", s.model, s.mesh.missing_files) == ["tex/skin.png"]
+    assert (s.model.parent / "tex" / "skin.png").is_file()
+
+    _put("other", "other.obj", _obj_text(tmp_path))  # a new model is never merged into this one
+    assert not upload_completes("other", s.model, ["tex/skin.png"])
