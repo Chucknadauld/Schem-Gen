@@ -1037,7 +1037,7 @@ def add_to_model(token: str, model: Path, missing: list[str]) -> list[str]:
         dest = model.parent / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, dest)
-        added.append(str(rel))
+        added.append(rel.as_posix())
     shutil.rmtree(src, ignore_errors=True)
     return added
 
@@ -1052,7 +1052,7 @@ def finish_upload(token: str) -> Path:
         raise FileNotFoundError("nothing was uploaded")
     _unzip_all(src)
     files = sorted((p for p in src.rglob("*") if p.is_file()), key=lambda p: (len(p.parts), str(p)))
-    models =[p for p in files if p.suffix.lower() in MODEL_EXTS]
+    models = [p for p in files if p.suffix.lower() in MODEL_EXTS]
     main = next((p for p in models if p.suffix.lower() not in (".png", ".jpg", ".jpeg")), None)
     if main is None:
         main = next((p for p in models if p.parent == src), None) or (models[0] if models else None)

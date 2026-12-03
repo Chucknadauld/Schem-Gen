@@ -225,7 +225,7 @@ def load_mtl(
             tex = path.parent / map_kd.replace("\\", "/")
             if not tex.exists() and missing is not None:
                 try:
-                    missing.append(str(tex.relative_to(model_dir or path.parent)))
+                    missing.append(tex.relative_to(model_dir or path.parent).as_posix())
                 except ValueError:
                     missing.append(tex.name)
             mat = textured_or_fallback(tex, warnings, name)
