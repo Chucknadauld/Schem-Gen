@@ -1,0 +1,16 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "t-pose",
+  "label": "T-pose",
+  "group": "Standing",
+  "description": "Arms straight out to the sides.",
+  "order": 1,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [1, 0, 0],
+    "lower_arm": [1, 0, 0],
+    "upper_leg": [0, -1, 0],
+    "foot": [0, -0.45, 0.9]
+  }
+}

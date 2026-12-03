@@ -8,6 +8,7 @@ schemgen convert --config project.yaml
 schemgen art "Hello" --font Bangers --outline black_concrete --outline-width 2
 schemgen render | report | view | export build.litematic
 schemgen palette list | show NAME | preview NAME
+schemgen pose list | show NAME
 schemgen voxelise … ; schemgen assign … ; schemgen export …      (stage by stage)
 
 `schemgen --help` prints the overview below; every command has its own `--help`.
@@ -38,6 +39,12 @@ def _add_import_args(p: argparse.ArgumentParser) -> None:
         "--swap-yz", action="store_true", default=None, help="stand up a Z-up model (most STL files)"
     )
     g.add_argument("--mirror", choices=["x", "y", "z"], help="flip the model along an axis")
+    g.add_argument(
+        "--pose",
+        metavar="NAME",
+        help="put a rigged model (.glb/.vrm with a skeleton) in a pose: a name from "
+        "`schemgen pose list` or a .pose.json file",
+    )
     g.add_argument(
         "--pre",
         action="append",
@@ -353,6 +360,15 @@ def config_from_args(args: argparse.Namespace) -> Config:
         cfg.preprocess = _with_step(cfg.preprocess, {"rotate": _numbers(args.rotate, 3, "--rotate")})
     if getattr(args, "mirror", None):
         cfg.preprocess = _with_step(cfg.preprocess, {"mirror": args.mirror})
+    if getattr(args, "pose", None):
+        from .pose import normalise_pose_params
+
+        # a project's own pose step may carry a hand-placed skeleton: keep that, swap the pose
+        old = next((s["pose"] for s in cfg.preprocess if isinstance(s, dict) and "pose" in s), None)
+        kept = {k: v for k, v in normalise_pose_params(old).items() if k in ("rig", "keep_scale")}
+        cfg.preprocess = _with_step(
+            cfg.preprocess, {"pose": {**kept, "pose": args.pose} if kept else args.pose}
+        )
     if getattr(args, "colours", None):
         cfg.voxel_modifiers = _with_step(
             cfg.voxel_modifiers, {"kmeans": {"clusters": int(args.colours), "seed": cfg.seed}}
@@ -589,6 +605,29 @@ def cmd_palette(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     palette_sheet(pal, atlas).save(out)
     print(out)
+    return 0
+
+
+def cmd_pose(args: argparse.Namespace) -> int:
+    from .pose import find_pose, list_poses
+    from .pose.library import user_poses_dir
+
+    if args.action == "path":
+        print(user_poses_dir())
+        return 0
+    if args.action == "show":
+        if not args.name:
+            print("pose: NAME is required for show", file=sys.stderr)
+            return 2
+        print(find_pose(args.name).read_text(), end="")
+        return 0
+    group = None
+    for info in list_poses():
+        if info.group != group:
+            group = info.group
+            print(f"\n{group}" if group != "Yours" else "\nYours (saved in the studio)")
+        print(f"  {info.name:22s} {info.description or info.label}")
+    print("\nUse one with:  schemgen convert MODEL.glb --pose NAME   (the model needs a skeleton)")
     return 0
 
 
@@ -1006,6 +1045,7 @@ A finished build
 
 Blocks, fonts, settings
   palette     list / show / preview palettes; from-stash builds one from your chests
+  pose        list / show the ready-made poses (kneeling, sitting, jumping…) and your own
   fonts       list / preview / install fonts for text designs
   atlas       block textures for another Minecraft version or a resource pack
   config      your settings file: init / show / path
@@ -1021,6 +1061,7 @@ EXAMPLES = {
 examples:
   schemgen convert statue.glb -o out/statue --size 200 --palette wool --hollow --report
   schemgen convert thing.stl --swap-yz --rotate 0,90,0 --colours 16 --min-per-block 200
+  schemgen convert samples/mannequin.glb --pose kneeling --size 120     (see `schemgen pose list`)
   schemgen convert statue.glb -o out/statue.schem -o out/statue.litematic --install --open
   schemgen convert --config out/statue/project.yaml         (repeat an earlier run exactly)
 """,
@@ -1063,6 +1104,7 @@ USAGE = {
     "art-studio": 'schemgen art-studio ["TEXT" | SAVED NAME] [options]',
     "palette": "schemgen palette list | show NAME | preview NAME | from-stash EXPORT.json",
     "fonts": "schemgen fonts list | preview [NAME…] | install NAME…",
+    "pose": "schemgen pose list | show NAME | path",
     "config": "schemgen config init | show | path",
     "atlas": "schemgen atlas build --jar CLIENT.jar [--out FILE] | add --jar CLIENT.jar",
 }
@@ -1219,6 +1261,18 @@ def build_parser() -> argparse.ArgumentParser:
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_art)
+
+    p = _command(
+        sub,
+        "pose",
+        "list / show poses for rigged models",
+        "Poses bend a model at its joints before it becomes blocks. Use one with "
+        "`convert MODEL --pose NAME`, or pose by hand on the studio's Pose tab. A pose is a small "
+        "JSON file; your own live in the folder `schemgen pose path` prints.",
+    )
+    p.add_argument("action", choices=["list", "show", "path"])
+    p.add_argument("name", nargs="?")
+    p.set_defaults(func=cmd_pose)
 
     p = _command(sub, "fonts", "list / preview / install fonts for text designs")
     p.add_argument("action", choices=["list", "install", "preview"])

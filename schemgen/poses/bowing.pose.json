@@ -1,0 +1,20 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "bowing",
+  "label": "Bowing",
+  "group": "Standing",
+  "description": "A deep bow from the waist.",
+  "order": 16,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.82, 0.57], "fwd": [0, -0.57, 0.82]},
+    "spine": [0, 0.5, 0.87],
+    "chest": [0, 0.3, 0.95],
+    "neck": null,
+    "head": null,
+    "upper_arm": [0.1, -0.98, 0.15],
+    "lower_arm": [0.05, -1, 0.1],
+    "upper_leg": [0.03, -1, 0]
+  }
+}

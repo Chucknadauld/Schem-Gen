@@ -1,6 +1,7 @@
 // The model studio: a 3D model → blocks, tweaked live. The shared parts (top bar, 3D view,
 // undo, save, export, materials) are in shell.js; this file is the Shape, Colour and Blocks tabs.
 import { createStudio } from './shell.js';
+import { createPoseTab } from './pose.js';
 import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
   uploadFiles, pickFiles, numberBox, helpDot, copyText } from './ui.js';
 
@@ -9,7 +10,7 @@ let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palet
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
 let uploading = null, msgKey = null, msgNode = null, scanKey = '';
 
-let studio = null;
+let studio = null, pose = null;
 await createStudio({
   init: s => { studio = s; },
   kind: 'model',
@@ -18,6 +19,8 @@ await createStudio({
     ['left', 'Left', 'From the west (−X)'], ['right', 'Right', 'From the east (+X)'], ['top', 'Top', 'Straight down, north up'], ['bottom', 'Bottom', 'Straight up from below']],
   tabs: [
     { id: 'shape', label: 'Shape', ic: 'cube', tip: 'Size, orientation, hollow or solid', build: buildShape },
+    { id: 'pose', label: 'Pose', ic: 'person', tip: 'Bend the model at its joints: ready-made poses, or drag the joints yourself',
+      build: (pane, s) => { pose = createPoseTab(s); pose.build(pane, s); } },
     { id: 'colour', label: 'Colour', ic: 'eye', tip: 'Adjust the model’s colours before they become blocks', build: buildColour },
     { id: 'blocks', label: 'Blocks', ic: 'grid', tip: 'Which blocks may be used, and how they are chosen', build: buildBlocks },
     { id: 'materials', label: 'Materials', ic: 'layers', tip: 'What you need to gather' },
@@ -31,7 +34,9 @@ await createStudio({
     if (patch.unlink === true && s.state.dims && !(s.S.size_xyz || []).every(v => v >= 3)) return { ...patch, size_xyz: s.state.dims.map(Math.round) };
     return patch;
   },
-  onAdopt: readPalette,
+  onAdopt: S => { readPalette(S); if (pose) pose.onSettings(S); },
+  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); },
+  onTab: id => { if (pose) pose.onTab(id); },
   onState,
   onFiles: files => openModelFiles(files),
   menuItems: () => [{ label: 'Open another model here…', ic: 'folder', run: async () => openModelFiles(await pickFiles()) }, '-'],
@@ -275,6 +280,7 @@ function pasteBlocks() {
 
 // ---- things that follow the server's state ----------------------------------------------------
 function onState(st) {
+  if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
   if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';
   const sc = st.scan || { results: [] }, key = JSON.stringify(sc);
   if (scanBtn) scanBtn.disabled = !!sc.running || !!(studio.S && studio.S.unlink) || !st.model_path;

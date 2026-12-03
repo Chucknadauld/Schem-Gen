@@ -1,0 +1,16 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "hands-on-hips",
+  "label": "Hands on hips",
+  "group": "Standing",
+  "description": "Feet apart, elbows out.",
+  "order": 4,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.55, -0.8, -0.2],
+    "lower_arm": [-0.6, -0.7, 0.35],
+    "upper_leg": [0.16, -1, 0],
+    "lower_leg": [0.03, -1, 0]
+  }
+}

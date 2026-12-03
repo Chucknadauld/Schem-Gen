@@ -1,0 +1,17 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "star-jump",
+  "label": "Star jump",
+  "group": "Action",
+  "description": "Arms and legs spread wide.",
+  "order": 20,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.8, 0.6, 0],
+    "lower_arm": [0.8, 0.6, 0],
+    "upper_leg": [0.5, -0.87, 0],
+    "lower_leg": [0.5, -0.87, 0],
+    "foot": [0.3, -0.6, 0.75]
+  }
+}

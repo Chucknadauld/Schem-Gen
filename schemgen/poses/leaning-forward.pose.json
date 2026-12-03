@@ -1,0 +1,21 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "leaning-forward",
+  "label": "Hands on knees",
+  "group": "Standing",
+  "description": "Bent forward, hands resting on the knees.",
+  "order": 15,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.75, 0.66], "fwd": [0, -0.66, 0.75]},
+    "spine": [0, 0.6, 0.8],
+    "chest": [0, 0.5, 0.87],
+    "neck": [0, 0.75, 0.66],
+    "head": {"dir": [0, 0.9, 0.44], "fwd": [0, -0.35, 0.94]},
+    "upper_leg": [0.12, -0.95, 0.27],
+    "lower_leg": [0.02, -0.97, -0.22],
+    "upper_arm": [0.15, -0.82, 0.55],
+    "lower_arm": [0, -0.96, 0.28]
+  }
+}

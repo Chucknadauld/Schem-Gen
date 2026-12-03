@@ -320,6 +320,16 @@ class AppHandler(BaseHTTPRequestHandler):
             self._send(200, s.config().dump_yaml().encode(), "text/plain; charset=utf-8")
         elif route == "palette/load" and o.kind == "model":
             self._json(s.load_palette(q.get("name", "")))
+        elif route == "pose/info" and o.kind == "model":
+            self._json(s.pose_info())
+        elif route == "pose/mesh" and o.kind == "model":
+            self._send(200, s.pose_mesh(), "application/octet-stream")
+        elif route == "pose/texture" and o.kind == "model":
+            self._send(200, s.pose_texture(int(q.get("i", "0"))), "image/png")
+        elif route == "pose/library" and o.kind == "model":
+            from ..studio.posing import library
+
+            self._json(library())
         elif route == "font.png" and o.kind == "art":
             self._send(
                 200, s.font_preview(q.get("name", ""), q.get("text", "")[:40]), "image/png", cache=True
@@ -437,6 +447,21 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "scan" and o.kind == "model":
             s.start_scan(int(body.get("target") or s.latest["size"]), int(body.get("span") or 8))
             self._json({"ok": True})
+        elif route == "pose/resolve" and o.kind == "model":
+            self._json(s.pose_resolve(str(body.get("name") or "")))
+        elif route == "pose/save" and o.kind == "model":
+            self._json(
+                {"ok": True, **s.pose_save(str(body.get("name") or ""), dict(body.get("local") or {}))}
+            )
+        elif route == "pose/delete" and o.kind == "model":
+            from ..studio.posing import remove
+
+            remove(str(body.get("name") or ""))
+            self._json({"ok": True})
+        elif route == "pose/guess" and o.kind == "model":
+            self._json({"markers": s.pose_guess()})
+        elif route == "pose/rig" and o.kind == "model":
+            self._json({"ok": True, "rig": s.pose_build_rig(dict(body.get("markers") or {}))})
         elif route == "palette/save" and o.kind == "model":
             p = s.save_palette(
                 str(body["name"]), list(body.get("blocks") or []), dict(body.get("bias") or {})

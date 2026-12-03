@@ -81,6 +81,9 @@ class Mesh:
     tri_uvs: F32 | None = None  # (M,3,2)
     tri_normals: F32 | None = None  # (M,3,3)
     warnings: list[str] = field(default_factory=list)
+    rig: Any = None  # schemgen.pose.Rig when the model has a skeleton (dropped once posed)
+    # after posing: points of the unposed model, so "size" keeps meaning the size it had at rest
+    fit_ref: F32 | None = None
 
     # -- geometry -----------------------------------------------------------------
     @property
@@ -100,6 +103,13 @@ class Mesh:
     def dims(self) -> F32:
         lo, hi = self.bounds()
         return hi - lo
+
+    def fit_dims(self) -> F32:
+        """The extent that `size` refers to: the unposed model's when it has been posed."""
+        if self.fit_ref is None or len(self.fit_ref) == 0:
+            return self.dims()
+        out: F32 = self.fit_ref.max(axis=0) - self.fit_ref.min(axis=0)
+        return out
 
     def centre(self) -> F32:
         lo, hi = self.bounds()

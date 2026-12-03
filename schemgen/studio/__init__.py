@@ -63,11 +63,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "min_blocks": 0,
     "colour_space": "rgb",
     "palette": {"name": "all", "blocks": [], "bias": {}},
+    "pose": None,  # {"name": label or None, "local": {joint: [x, y, z, w]}}: see schemgen.pose
+    "rig": None,  # marker positions of a hand-placed skeleton (models that came without one)
+    "pose_keep_scale": True,  # `size` keeps meaning the unposed model's size
 }
 NO_SCAN: dict[str, Any] = {"running": False, "done": 0, "total": 0, "target": 0, "results": [], "error": None}
 VOXELISE_KEYS = (
     "rotate", "swap_yz", "mirror", "size", "axis", "unlink", "size_xyz", "algorithm", "fill_interior",
-    "multisample",
+    "multisample", "pose", "rig", "pose_keep_scale",
 )  # fmt: skip
 
 
@@ -88,7 +91,11 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
     if v.size_xyz:
         s.update(unlink=True, size_xyz=[int(x) for x in v.size_xyz])
     for op in cfg.preprocess:
-        if isinstance(op, dict) and "rotate" in op:
+        if isinstance(op, dict) and "pose" in op:
+            from .posing import settings_from_step
+
+            s.update(settings_from_step(op["pose"]))
+        elif isinstance(op, dict) and "rotate" in op:
             s["rotate"] = [float(x) for x in op["rotate"]]
         elif op == "swap_yz" or (isinstance(op, dict) and op.get("swap_yz")):
             s["swap_yz"] = True
@@ -149,8 +156,13 @@ def _is_merge_rare(mod: Any) -> bool:
 
 def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     """Translate the live controls into a normal Config (so a run is reproducible)."""
+    from .posing import pose_step
+
     cfg = copy.deepcopy(base)
     pre: list[Any] = []
+    step = pose_step(s)
+    if step is not None:
+        pre.append(step)
     if s.get("swap_yz"):
         pre.append("swap_yz")
     if any(abs(float(x)) > 1e-9 for x in s.get("rotate", [0, 0, 0])):
@@ -389,6 +401,7 @@ class StudioSession:
         self.model: Path | None = None
         self.vox_grid: VoxelGrid | None = None
         self.project: str | None = None  # saved-project name this session was opened from / saved as
+        self._rig_lock = threading.RLock()  # building a skeleton's weights takes seconds: one at a time
         self._open_request: tuple[Path, Config, str | None] | None = None
         self._keep_settings = False  # a dropped model keeps the current settings
         self._load(Path(model) if model is not None else None, base)
@@ -437,11 +450,27 @@ class StudioSession:
         else:
             mesh = load_mesh(model, base.materials or None, base.image_axis)
         self.mesh, self.vox_grid = mesh, vox
+        self._file_rig = mesh.rig if mesh is not None else None  # the skeleton the model came with
+        self._pose_mesh: tuple[str, bytes] | None = None  # the page's copy of the model, by key
+        self._placed: dict[str, Any] = {}  # hand-placed skeletons already built, by their markers
         self._voxel_cache: dict[str, VoxelGrid] = {}
         if hasattr(self, "scan"):
             self.scan = dict(NO_SCAN)
         self.settings = settings_from_config(base)
         self.latest: dict[str, Any] = self.settings
+        pose = self.settings.get("pose") or {}
+        if pose.pop("unresolved", False):  # a config that names a pose: fit it to this model now
+            from . import posing
+
+            try:
+                mesh_now = self._posable(self.settings)
+                pose["local"] = posing.resolve(
+                    mesh_now, settings_to_config(self.settings, base), pose["name"]
+                )["local"]
+            except Exception as exc:  # noqa: BLE001 — the model still opens, unposed
+                self.settings["pose"] = None
+                if mesh is not None:
+                    mesh.warnings.append(f"pose {pose.get('name')!r} was not applied: {exc}")
         if not self.settings["palette"]["bias"]:
             self.settings["palette"]["bias"] = {
                 namespace_block(k): float(v) for k, v in (base.assign.bias or {}).items()
@@ -570,8 +599,8 @@ class StudioSession:
                     self._load(req[0], req[1])
                     self.project = req[2]
                     self.blocks = self.report = self.payload = None
-                    if keep is not None:  # orientation belongs to the old model; the look stays
-                        for k in ("rotate", "swap_yz", "mirror", "unlink", "size_xyz"):
+                    if keep is not None:  # orientation and pose belong to the old model; the look stays
+                        for k in ("rotate", "swap_yz", "mirror", "unlink", "size_xyz", "pose", "rig"):
                             keep[k] = copy.deepcopy(self.settings[k])
                         self.settings = self.latest = keep
                     else:
@@ -609,9 +638,13 @@ class StudioSession:
         grid = self._voxel_cache.get(key)
         if grid is None:
             self.message = "voxelising"
-            assert self.mesh is not None
+            from ..pose import normalise_pose_params
+
+            step = next((op["pose"] for op in cfg.preprocess if isinstance(op, dict) and "pose" in op), None)
+            mesh = self._posable({"rig": normalise_pose_params(step).get("rig")})
+            assert mesh is not None
             t0 = time.perf_counter()
-            grid = stage_voxelise(stage_preprocess(self.mesh, cfg), cfg)
+            grid = stage_voxelise(stage_preprocess(mesh, cfg), cfg)
             self.timings["voxelise"] = time.perf_counter() - t0
             if len(self._voxel_cache) >= 4:
                 self._voxel_cache.pop(next(iter(self._voxel_cache)))
@@ -646,6 +679,81 @@ class StudioSession:
             self.defaults = copy.deepcopy(s)
         self.version += 1
         self.message = "ok"
+
+    # -- posing (the Pose tab; see studio/posing.py) ---------------------------------------
+    def _posable(self, s: dict[str, Any]) -> Mesh | None:
+        """The mesh carrying the skeleton these settings ask for. A hand-placed one is built here
+        (a few seconds) and kept, so undo and redo do not build it again."""
+        from ..pose import build_rig, clean_markers
+
+        with self._rig_lock:
+            mesh = self.mesh
+            if mesh is None:
+                return None
+            rig = self._file_rig
+            if s.get("rig"):
+                spec = clean_markers(s["rig"])
+                key = json.dumps(spec, sort_keys=True)
+                rig = self._placed.get(key)
+                if rig is None:
+                    rig = build_rig(mesh.verts, mesh.tris, spec)
+                    if len(self._placed) >= 3:
+                        self._placed.pop(next(iter(self._placed)))
+                    self._placed[key] = rig
+            if mesh.rig is not rig:
+                self.mesh = mesh = replace(mesh, rig=rig)
+            return mesh
+
+    def pose_info(self) -> dict[str, Any]:
+        from . import posing
+
+        key = f"{self.model}|{self.model.stat().st_mtime_ns if self.model and self.model.exists() else 0}"
+        return posing.info(self._posable(self.latest), self.config(), key)
+
+    def pose_mesh(self) -> bytes:
+        from . import posing
+
+        mesh = self._posable(self.latest)
+        if mesh is None:
+            raise ValueError("Open a model first.")
+        key = str(self.pose_info().get("mesh_key"))
+        with self._rig_lock:
+            if self._pose_mesh is None or self._pose_mesh[0] != key:
+                self._pose_mesh = (key, posing.mesh_payload(mesh))
+            return self._pose_mesh[1]
+
+    def pose_texture(self, index: int) -> bytes:
+        from . import posing
+
+        if self.mesh is None:
+            raise FileNotFoundError("no model")
+        return posing.texture_png(self.mesh, index)
+
+    def pose_resolve(self, name: str) -> dict[str, Any]:
+        from . import posing
+
+        return posing.resolve(self._posable(self.latest), self.config(), name)
+
+    def pose_save(self, name: str, local: dict[str, Any]) -> dict[str, Any]:
+        from . import posing
+
+        return posing.save(self._posable(self.latest), self.config(), name, local)
+
+    def pose_guess(self) -> dict[str, Any]:
+        from . import posing
+
+        return posing.guess(self.mesh, self.config())
+
+    def pose_build_rig(self, markers: dict[str, Any]) -> dict[str, Any]:
+        """Build the skeleton for these marker positions now (the page then stores them as the
+        `rig` setting, which finds this skeleton already made)."""
+        from ..pose import clean_markers
+
+        if self.mesh is None:
+            raise ValueError("Open a model first.")
+        spec: dict[str, Any] = clean_markers(markers)
+        self._posable({"rig": spec})
+        return spec
 
     # -- views -----------------------------------------------------------------------------
     def summary(self) -> dict[str, Any]:
@@ -841,7 +949,7 @@ def export_summary(
 
 
 # -- dropped models ----------------------------------------------------------------------------------------
-MODEL_EXTS = (".glb", ".gltf", ".obj", ".stl", ".vox", ".png", ".jpg", ".jpeg")
+MODEL_EXTS = (".glb", ".gltf", ".vrm", ".obj", ".stl", ".vox", ".png", ".jpg", ".jpeg")
 
 
 def uploads_dir() -> Path:

@@ -1,0 +1,17 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "thinking",
+  "label": "Thinking",
+  "group": "Standing",
+  "description": "Hand on the chin, the other arm across the body.",
+  "order": 10,
+  "base": "standing",
+  "bones": {
+    "right_upper_arm": [-0.1, -0.78, 0.62],
+    "right_lower_arm": [0.42, 0.87, 0.25],
+    "left_upper_arm": [0.1, -0.95, 0.28],
+    "left_lower_arm": [-0.95, -0.05, 0.3],
+    "head": {"dir": [0.06, 1, 0.1], "fwd": [0, -0.1, 1]}
+  }
+}

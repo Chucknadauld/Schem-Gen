@@ -29,9 +29,10 @@ def voxelise_ncrb(
         scale = np.array([s / d if d > 0 else 1.0 for s, d in zip(settings.size_xyz, dims, strict=True)])
     else:
         axis = AXES[settings.constraint_axis]
-        if dims[axis] <= 0:
+        ref = float(mesh.fit_dims()[axis])  # a posed mesh keeps the scale it had unposed
+        if dims[axis] <= 0 or ref <= 0:
             raise ValueError(f"mesh has zero extent along the constraint axis {settings.constraint_axis!r}")
-        scale = np.full(3, settings.size / dims[axis])
+        scale = np.full(3, settings.size / ref)
     verts = (verts - (lo_m + hi_m) * 0.5) * scale  # v1 centres at import, then scales
     size_vec = np.ceil(verts.max(axis=0)) - np.floor(verts.min(axis=0))
     offset = np.where(size_vec % 2 == 0, 0.5, 0.0)

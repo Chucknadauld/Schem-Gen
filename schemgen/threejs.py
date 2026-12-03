@@ -56,7 +56,8 @@ def importmap_static(prefix: str = "/static") -> str:
     return (
         '<script type="importmap">{"imports":{'
         f'"three":"{prefix}/vendor/three.module.min.js",'
-        f'"three/addons/controls/OrbitControls.js":"{prefix}/vendor/OrbitControls.js"'
+        f'"three/addons/controls/OrbitControls.js":"{prefix}/vendor/OrbitControls.js",'
+        f'"three/addons/controls/TransformControls.js":"{prefix}/vendor/TransformControls.js"'
         "}}</script>"
     )
 

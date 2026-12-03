@@ -1,0 +1,18 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "saluting",
+  "label": "Saluting",
+  "group": "Standing",
+  "description": "Right hand to the forehead.",
+  "order": 11,
+  "base": "standing",
+  "bones": {
+    "right_upper_arm": [-0.9, -0.22, 0.36],
+    "right_lower_arm": [0.72, 0.68, -0.05],
+    "left_upper_arm": [0.06, -1, 0],
+    "left_lower_arm": [0.03, -1, 0.03],
+    "upper_leg": [0.01, -1, 0],
+    "foot": [0.05, -0.45, 0.9]
+  }
+}

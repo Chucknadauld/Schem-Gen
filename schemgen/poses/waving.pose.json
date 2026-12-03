@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "waving",
+  "label": "Waving",
+  "group": "Standing",
+  "description": "Right hand raised in a wave.",
+  "order": 6,
+  "base": "standing",
+  "bones": {
+    "right_upper_arm": [-0.78, 0.5, 0.1],
+    "right_lower_arm": [-0.2, 0.97, 0.1],
+    "head": {"dir": [-0.05, 1, 0], "fwd": [0, 0, 1]}
+  }
+}

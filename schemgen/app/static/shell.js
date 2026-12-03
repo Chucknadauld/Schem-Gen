@@ -71,7 +71,7 @@ export async function createStudio(opts) {
   const layer = h('input', { type: 'range', min: 1, max: 1, step: 1, value: 1 });
   const layerVal = h('span', { class: 'val' }, 'all');
   const setLayer = y => {
-    const top = view.dims[1] || 1; y = clamp(Math.round(y), 1, top);
+    const top = (view.blockDims || view.dims)[1] || 1; y = clamp(Math.round(y), 1, top);
     layer.max = top; layer.value = y; layerAtTop = y >= top;
     layer.style.setProperty('--fill', (100 * (y - 1) / Math.max(1, top - 1)).toFixed(1) + '%');
     layerVal.textContent = layerAtTop ? 'all' : `${y} / ${top}`; view.setLayer(layerAtTop ? null : y);
@@ -166,6 +166,7 @@ export async function createStudio(opts) {
     setLayer(layerAtTop ? d.dims[1] : +layer.value);
   }
   studio.reloadBlocks = loadBlocks;
+  studio.flush = flush;   // send queued edits now (before asking the server something that depends on them)
 
   let toldError = null;
   function drawStatus() {
@@ -332,7 +333,7 @@ export async function createStudio(opts) {
     modal({ title: 'Keyboard and mouse', body: h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', null, h('kbd', null, k)), h('dd', null, v)])), actions: [{ label: 'Close', kind: 'primary' }] });
   }
   const keymap = { 'mod+z': undo, 'shift+mod+z': redo, 'mod+y': redo, 'mod+s': () => save(), 'mod+e': () => exportDialog(), f: () => view.fit(), g: () => gridBtn.click(), t: () => texBtn.click(),
-    '[': () => setLayer((layerAtTop ? view.dims[1] : +layer.value) - 1), ']': () => setLayer(+layer.value + 1), '?': showKeys, 'shift+?': showKeys };
+    '[': () => setLayer((layerAtTop ? (view.blockDims || view.dims)[1] : +layer.value) - 1), ']': () => setLayer(+layer.value + 1), '?': showKeys, 'shift+?': showKeys };
   opts.tabs.forEach((t, i) => { keymap[String(i + 1)] = () => builtTabs && builtTabs.show(t.id); });
   shortcuts(keymap);
   docname.addEventListener('input', () => { nameTouched = true; });

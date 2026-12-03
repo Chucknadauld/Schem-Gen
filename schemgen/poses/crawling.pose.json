@@ -1,0 +1,21 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "crawling",
+  "label": "On all fours",
+  "group": "Ground",
+  "description": "Hands and knees on the ground.",
+  "order": 35,
+  "bones": {
+    "hips": {"dir": [0, 0.05, 1], "fwd": [0, -1, 0.05]},
+    "spine": [0, 0, 1],
+    "chest": [0, 0.05, 1],
+    "neck": [0, 0.5, 0.87],
+    "head": {"dir": [0, 0.7, 0.7], "fwd": [0, -0.7, 0.7]},
+    "upper_arm": [0.05, -1, 0.05],
+    "lower_arm": [0, -1, 0.03],
+    "upper_leg": [0.05, -1, 0.12],
+    "lower_leg": [0, -0.03, -1],
+    "foot": [0, -0.3, -0.95]
+  }
+}

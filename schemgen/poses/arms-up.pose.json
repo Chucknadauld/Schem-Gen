@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "arms-up",
+  "label": "Arms up",
+  "group": "Standing",
+  "description": "Both arms raised in a cheer.",
+  "order": 8,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.45, 0.9, 0],
+    "lower_arm": [0.3, 0.95, 0.05],
+    "upper_leg": [0.1, -1, 0]
+  }
+}

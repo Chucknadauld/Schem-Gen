@@ -38,7 +38,7 @@ def voxelise(mesh: Mesh, settings: VoxeliseSettings) -> VoxelGrid:
     if settings.overlap_rule not in ("average", "first"):
         raise ValueError("overlap_rule must be 'average' or 'first'")
     if settings.constraint_axis == "longest":  # fit the longest side to `size` (sideways models)
-        settings = replace(settings, constraint_axis=resolve_axis("longest", mesh.dims()))
+        settings = replace(settings, constraint_axis=resolve_axis("longest", mesh.fit_dims()))
     rng = np.random.default_rng(settings.seed)
     grid = fn(mesh, settings, rng)
     if settings.fill_interior and settings.algorithm != "solid":

@@ -36,7 +36,9 @@ class VoxeliseSettings:
 # -- constraint sizing ---------------------------------------------------------------------
 def fit_mesh(mesh: Mesh, settings: VoxeliseSettings) -> F64:
     """Centre the mesh and scale it so the constraint axis spans `size` voxels (v1 behaviour,
-    `scale = (size - 1) / dim`, +0.5 parity offset on even sizes). Returns (N,3) float64."""
+    `scale = (size - 1) / dim`, +0.5 parity offset on even sizes). Returns (N,3) float64.
+    A posed mesh is scaled by the size it had unposed (`Mesh.fit_dims`), so a pose changes the
+    build's shape, never the character's scale."""
     verts = mesh.verts.astype(np.float64)
     lo, hi = verts.min(axis=0), verts.max(axis=0)
     centre = (lo + hi) * 0.5
@@ -59,9 +61,10 @@ def fit_mesh(mesh: Mesh, settings: VoxeliseSettings) -> F64:
         axis = AXES[settings.constraint_axis]
         if settings.size < 1:
             raise ValueError("size must be >= 1")
-        if dims[axis] <= 0:
+        ref = float(mesh.fit_dims()[axis])
+        if dims[axis] <= 0 or ref <= 0:
             raise ValueError(f"mesh has zero extent along the constraint axis {settings.constraint_axis!r}")
-        scale[:] = (settings.size - 1) / dims[axis] if settings.size > 1 else 1.0
+        scale[:] = (settings.size - 1) / ref if settings.size > 1 else 1.0
         offset[axis] = 0.5 if settings.size % 2 == 0 else 0.0
     out: F64 = (verts - centre) * scale + offset
     return out

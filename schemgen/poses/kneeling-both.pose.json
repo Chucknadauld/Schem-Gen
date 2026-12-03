@@ -1,0 +1,17 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "kneeling-both",
+  "label": "On both knees",
+  "group": "Ground",
+  "description": "Upright on both knees.",
+  "order": 28,
+  "base": "standing",
+  "bones": {
+    "upper_leg": [0.08, -1, 0.05],
+    "lower_leg": [0, -0.05, -1],
+    "foot": [0, -0.3, -0.95],
+    "upper_arm": [0.14, -0.98, 0.06],
+    "lower_arm": [0.06, -0.98, 0.15]
+  }
+}

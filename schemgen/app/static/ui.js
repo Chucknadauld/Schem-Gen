@@ -74,6 +74,7 @@ const ICONS = {
   pencil: '<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',
   dup: '<rect x="4" y="4" width="12" height="12" rx="2"/><rect x="8" y="8" width="12" height="12" rx="2"/>',
   code: '<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>',
+  person: '<circle cx="12" cy="5" r="2.2"/><path d="M5 9.5l7 1.5 7-1.5"/><path d="M12 11v5"/><path d="M8.5 21l3.5-5 3.5 5"/>',
   paste: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2"/><path d="M9 11h6M9 15h6"/>',
 };
 export function icon(name, cls = '') {

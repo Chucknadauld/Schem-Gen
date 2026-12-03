@@ -1,7 +1,8 @@
 """Mesh-space preprocessing ops. Every op is a pure numpy transform on `Mesh.verts`.
 
 An op is a dict with a single key (`{rotate: [90, 0, 0]}`, `{swap_yz: true}`, `{script: p.py}`)
-or a bare string for flag-like ops (`"center"`). CLI strings `rotate=90,0,0` are parsed by
+or a bare string for flag-like ops (`"center"`). `{pose: …}` (see `schemgen.pose`) bends the model
+at its joints and always runs first, whatever its place in the list. CLI strings `rotate=90,0,0` are parsed by
 `parse_op_string`.
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,8 @@ def _linear(mesh: Mesh, m: F64) -> Mesh:
         length[length == 0] = 1.0
         normals = (n / length).astype(np.float32)
     out = mesh.with_verts(verts, normals)
+    if mesh.fit_ref is not None:  # the unposed model's extent turns with the model
+        out.fit_ref = (mesh.fit_ref.astype(np.float64) @ m.T).astype(np.float32)
     if np.linalg.det(m) < 0:
         # a reflection flips winding; keep outward orientation consistent
         out.tris = out.tris[:, [0, 2, 1]].copy()
@@ -204,9 +207,20 @@ def op_script(mesh: Mesh, path: Any, ctx: PreprocessContext) -> Mesh:
 
 def apply_preprocess(mesh: Mesh, ops: list[Op | str] | None, ctx: PreprocessContext | None = None) -> Mesh:
     ctx = ctx or PreprocessContext()
-    for op in ops or []:
-        name, value = normalise_op(op)
-        if value is False:
+    steps = [normalise_op(op) for op in ops or []]
+    rest = [op for op, (name, _v) in zip(ops or [], steps, strict=True) if name != "pose"]
+    for name, value in steps:  # a pose bends the model as imported, so it runs before everything else
+        if name == "pose" and value is not False:
+            from .pose import op_pose
+
+            mesh = op_pose(mesh, value, rest, ctx.base_dir)
+            ctx.log.append(
+                f"preprocess pose: bounds {mesh.bounds()[0].tolist()} .. {mesh.bounds()[1].tolist()}"
+            )
+    if rest and mesh.rig is not None:
+        mesh = replace(mesh, rig=None)  # a skeleton only fits the model as imported
+    for name, value in steps:
+        if value is False or name == "pose":
             continue
         if name == "rotate":
             mesh = op_rotate(mesh, value)

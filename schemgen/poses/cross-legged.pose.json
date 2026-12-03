@@ -1,0 +1,18 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "cross-legged",
+  "label": "Cross-legged",
+  "group": "Ground",
+  "description": "Sitting cross-legged, hands on the knees.",
+  "order": 33,
+  "base": "standing",
+  "bones": {
+    "upper_leg": [0.8, -0.15, 0.58],
+    "left_lower_leg": [-0.93, -0.05, 0.36],
+    "right_lower_leg": [0.97, -0.05, 0.15],
+    "foot": null,
+    "upper_arm": [0.35, -0.85, 0.4],
+    "lower_arm": [0.3, -0.6, 0.75]
+  }
+}

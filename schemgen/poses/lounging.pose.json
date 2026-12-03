@@ -1,0 +1,24 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "lounging",
+  "label": "Lounging",
+  "group": "Ground",
+  "description": "Reclined on the elbows, one knee up.",
+  "order": 41,
+  "bones": {
+    "hips": {"dir": [0, 0.35, -0.94], "fwd": [0, 0.94, 0.35]},
+    "spine": [0, 0.5, -0.87],
+    "chest": [0, 0.7, -0.71],
+    "neck": [0, 0.95, -0.3],
+    "head": {"dir": [0, 1, -0.15], "fwd": [0, 0.15, 1]},
+    "upper_arm": [0.3, -0.9, -0.3],
+    "lower_arm": [0.15, -0.05, 0.98],
+    "left_upper_leg": [0.1, 0, 1],
+    "left_lower_leg": [0.05, -0.02, 1],
+    "left_foot": [0.1, 0.85, 0.5],
+    "right_upper_leg": [-0.1, 0.6, 0.8],
+    "right_lower_leg": [0, -0.85, 0.52],
+    "right_foot": [0, -0.2, 0.98]
+  }
+}

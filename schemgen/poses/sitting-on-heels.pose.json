@@ -1,0 +1,17 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "sitting-on-heels",
+  "label": "Sitting on heels",
+  "group": "Ground",
+  "description": "Knees folded under, hands on the thighs.",
+  "order": 29,
+  "base": "standing",
+  "bones": {
+    "upper_leg": [0.1, -0.12, 1],
+    "lower_leg": [0, -0.15, -1],
+    "foot": [0, -0.2, -1],
+    "upper_arm": [0.1, -0.86, 0.5],
+    "lower_arm": [-0.08, -0.6, 0.8]
+  }
+}

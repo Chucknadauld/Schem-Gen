@@ -50,7 +50,11 @@ def _material_for(geom: Any, name: str, warnings: list[str]) -> tuple[Material, 
 
 
 def load_gltf(path: str | Path) -> Mesh:
-    scene = trimesh.load(str(path), force="scene", process=False)
+    from ..pose.gltf_rig import match_part, read_gltf_rig
+    from ..pose.rig import Rig
+
+    kind = "glb" if Path(path).suffix.lower() == ".vrm" else None  # a VRM file is a GLB
+    scene = trimesh.load(str(path), force="scene", process=False, file_type=kind)
     geoms: list[tuple[str, Any, np.ndarray[Any, Any]]] = []
     if isinstance(scene, trimesh.Scene):
         for node_name in scene.graph.nodes_geometry:
@@ -65,6 +69,15 @@ def load_gltf(path: str | Path) -> Mesh:
         raise ValueError(f"{path}: no triangle geometry found")
 
     warnings: list[str] = []
+    try:
+        skinned = read_gltf_rig(path)
+    except Exception as exc:  # noqa: BLE001 — a model still opens without its skeleton
+        skinned = None
+        warnings.append(
+            f"could not read this model's skeleton ({type(exc).__name__}: {exc}); it cannot be posed"
+        )
+    all_joints: list[np.ndarray[Any, Any]] = []
+    all_weights: list[np.ndarray[Any, Any]] = []
     all_verts: list[F32] = []
     all_tris: list[np.ndarray[Any, Any]] = []
     all_uvs: list[F32] = []
@@ -79,7 +92,15 @@ def load_gltf(path: str | Path) -> Mesh:
         materials[name] = mat
         names.append(name)
         v = np.asarray(geom.vertices, dtype=np.float64)
-        v = (v @ transform[:3, :3].T) + transform[:3, 3]
+        part = match_part(skinned[1], v, transform) if skinned is not None else None
+        if part is not None:  # skinned: the file's default pose, as a glTF viewer shows it
+            v = part.rest.astype(np.float64)
+            all_joints.append(part.joints)
+            all_weights.append(part.weights)
+        else:
+            v = (v @ transform[:3, :3].T) + transform[:3, 3]
+            all_joints.append(np.zeros((len(v), 4), dtype=np.int32))
+            all_weights.append(np.zeros((len(v), 4), dtype=np.float32))
         f = np.asarray(geom.faces, dtype=np.int64)
         all_verts.append(v.astype(np.float32))
         all_tris.append(f + offset)
@@ -94,6 +115,11 @@ def load_gltf(path: str | Path) -> Mesh:
 
     verts = np.concatenate(all_verts)
     tris = np.concatenate(all_tris).astype(np.int32)
+    rig = None
+    if skinned is not None:
+        weights = np.concatenate(all_weights)
+        if weights.any():
+            rig = Rig(skinned[0], np.concatenate(all_joints), weights, source="file")
     return Mesh(
         verts=verts,
         tris=tris,
@@ -102,4 +128,5 @@ def load_gltf(path: str | Path) -> Mesh:
         materials=materials,
         tri_uvs=np.concatenate(all_uvs) if any_uv else None,
         warnings=warnings,
+        rig=rig,
     )

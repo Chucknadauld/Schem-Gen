@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "praying",
+  "label": "Hands together",
+  "group": "Standing",
+  "description": "Hands pressed together in front of the chest.",
+  "order": 13,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.25, -0.86, 0.44],
+    "lower_arm": [-0.58, 0.5, 0.64],
+    "head": {"dir": [0, 1, 0.12], "fwd": [0, -0.12, 1]}
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "pointing",
+  "label": "Pointing",
+  "group": "Standing",
+  "description": "Right arm pointing straight ahead.",
+  "order": 7,
+  "base": "standing",
+  "bones": {
+    "right_upper_arm": [-0.12, 0.02, 1],
+    "right_lower_arm": [-0.06, 0.03, 1],
+    "upper_leg": [0.08, -1, 0]
+  }
+}

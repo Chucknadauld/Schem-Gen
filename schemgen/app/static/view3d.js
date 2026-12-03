@@ -117,13 +117,18 @@ export class Viewport {
   /** Show a new block payload. The camera stays where it is unless `refit` (or nothing was shown yet). */
   setBlocks(d, { refit = false, view = 'iso' } = {}) {
     if (this.built) { this.scene.remove(this.built.opaque, this.built.blended); this.built.dispose(); this.built = null; }
-    this.dims = d.dims.map(Number);
     this.empty = !d.count;
     if (d.count) {
       this.built = buildMeshes(d, this.sheet); this.built.setTextured(this.prefs.textured);
       this.scene.add(this.built.opaque, this.built.blended);
       if (this.layer != null) this.built.setLayer(this.layer);
     }
+    if (this.overlay) {   // something else is on show (the Pose tab's model): keep the blocks ready behind it
+      this.blockDims = d.dims.map(Number); this._refitBlocks = this._refitBlocks || refit;
+      if (this.built) this.built.opaque.visible = this.built.blended.visible = false;
+      this.dirty = true; return;
+    }
+    this.dims = d.dims.map(Number);
     this._buildGround();
     const resized = String(this.dims) !== this._fitDims;
     if ((refit || !this.fitted) && d.count) { this.fitted = true; this.snap(view, false); }
@@ -131,12 +136,25 @@ export class Viewport {
     this._fitDims = String(this.dims);
     this.dirty = true;
   }
+  /** Show `group` in place of the blocks, framed as a box of `dims` blocks; null brings the blocks back. */
+  setOverlay(group, dims, pad = 0) {
+    if (this.overlay) this.scene.remove(this.overlay);
+    if (group && !this.overlay) this.blockDims = this.dims;
+    this.overlay = group || null; this.groundPad = group ? pad : 0;
+    if (group) { this.scene.add(group); if (dims) this.dims = dims.map(Number); }
+    else if (this.blockDims) { this.dims = this.blockDims; this.blockDims = null; }
+    if (this.built) this.built.opaque.visible = this.built.blended.visible = !group;
+    this._buildGround();
+    if (!group && (this._refitBlocks || !this.touched) && this.built) { this._refitBlocks = false; this.snap(this.lastView || 'iso', true); }
+    this._fitDims = group ? this._fitDims : String(this.dims);
+    this.dirty = true;
+  }
   _buildGround() {
     const [dx, , dz] = this.dims, cell = +this.prefs.cell || 16;
     if (this.ground) { this.scene.remove(this.ground); this.ground.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
     const g = this.ground = new THREE.Group();
     // lies at y = 0 (the build's bottom layer): faint lines every block, bold lines every `cell` blocks
-    const pad = Math.max(cell, 8), lo = -Math.ceil(pad / cell) * cell, hi = Math.ceil((Math.max(dx, dz) + pad) / cell) * cell;
+    const pad = Math.max(cell, 8, this.groundPad || 0), lo = -Math.ceil(pad / cell) * cell, hi = Math.ceil((Math.max(dx, dz) + pad) / cell) * cell;
     const span = hi - lo, mid = (lo + hi) / 2;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(span, span),
       new THREE.MeshBasicMaterial({ color: 0x4f8a3c, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
@@ -153,7 +171,7 @@ export class Viewport {
   setCell(n) { this.prefs.cell = +n || 16; this._buildGround(); }
   setTextured(on) { this.prefs.textured = !!on; if (this.built) this.built.setTextured(!!on); this.dirty = true; }
   /** Show only layers below `y` (1…height); null or the full height shows everything. */
-  setLayer(y) { this.layer = y == null || y >= this.dims[1] ? null : y; if (this.built) this.built.setLayer(this.layer == null ? this.dims[1] + 1 : this.layer); this.dirty = true; }
+  setLayer(y) { const top = (this.blockDims || this.dims)[1]; this.layer = y == null || y >= top ? null : y; if (this.built) this.built.setLayer(this.layer == null ? top + 1 : this.layer); this.dirty = true; }
 
   /** Aim at the middle of the build from a named side (or a [x, y, z] direction), far enough back to fit it. */
   snap(view = 'iso', animate = true) {
@@ -192,7 +210,7 @@ export class Viewport {
 
   /** A small JPEG of what the view shows now (project thumbnails), or null without WebGL. */
   snapshot(width = 480, height = 300) {
-    if (!this.renderer || this.empty) return null;
+    if (!this.renderer || (this.empty && !this.overlay)) return null;
     this.renderer.render(this.scene, this.camera);
     const src = this.renderer.domElement, c = document.createElement('canvas'); c.width = width; c.height = height;
     const s = Math.max(width / src.width, height / src.height), w = src.width * s, hgt = src.height * s;

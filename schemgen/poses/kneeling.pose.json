@@ -1,0 +1,22 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "kneeling",
+  "label": "Kneeling",
+  "group": "Ground",
+  "description": "Down on one knee.",
+  "order": 27,
+  "base": "standing",
+  "bones": {
+    "right_upper_leg": [-0.08, -0.05, 1],
+    "right_lower_leg": [0, -1, 0.02],
+    "right_foot": [-0.1, -0.45, 0.9],
+    "left_upper_leg": [0.08, -1, 0.05],
+    "left_lower_leg": [0, -0.05, -1],
+    "left_foot": [0, -0.75, -0.66],
+    "right_upper_arm": [-0.12, -0.8, 0.58],
+    "right_lower_arm": [0.05, -0.55, 0.83],
+    "left_upper_arm": [0.15, -0.98, 0.05],
+    "left_lower_arm": [0.08, -0.99, 0.1]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "attention",
+  "label": "At attention",
+  "group": "Standing",
+  "description": "Straight and stiff, arms tight to the body.",
+  "order": 3,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.06, -1, 0],
+    "lower_arm": [0.03, -1, 0.03],
+    "upper_leg": [0.01, -1, 0],
+    "foot": [0.05, -0.45, 0.9]
+  }
+}

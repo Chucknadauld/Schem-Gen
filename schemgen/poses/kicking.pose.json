@@ -1,0 +1,25 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "kicking",
+  "label": "Kicking",
+  "group": "Action",
+  "description": "A high front kick with the right leg.",
+  "order": 21,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.95, -0.3], "fwd": [0, 0.3, 0.95]},
+    "spine": [0, 0.96, -0.27],
+    "chest": [0, 0.97, -0.24],
+    "right_upper_leg": [-0.05, -0.15, 0.98],
+    "right_lower_leg": [-0.03, 0.1, 1],
+    "right_foot": [0, 0.5, 0.87],
+    "left_upper_leg": [0.05, -1, 0.02],
+    "left_lower_leg": [0, -1, 0],
+    "left_foot": [0.3, -0.45, 0.85],
+    "left_upper_arm": [0.55, -0.5, 0.67],
+    "left_lower_arm": [-0.2, 0.5, 0.84],
+    "right_upper_arm": [-0.6, -0.6, -0.52],
+    "right_lower_arm": [-0.4, -0.76, -0.5]
+  }
+}

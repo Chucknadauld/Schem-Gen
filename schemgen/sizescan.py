@@ -59,7 +59,7 @@ def score_size(
     """Voxelise at `size` and measure surface coverage. `quality` is 0–100, higher is better."""
     s = replace(settings, size=int(size), multisample=False, fill_interior=False)
     if s.constraint_axis == "longest":
-        s = replace(s, constraint_axis=resolve_axis("longest", mesh.dims()))
+        s = replace(s, constraint_axis=resolve_axis("longest", mesh.fit_dims()))
     grid = voxelise(mesh, s)
     if grid.count == 0:
         return {"size": int(size), "quality": 0.0, "holes": 1.0, "head_holes": 1.0, "voxels": 0}

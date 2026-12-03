@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "flexing",
+  "label": "Flexing",
+  "group": "Standing",
+  "description": "Both biceps flexed.",
+  "order": 9,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [1, 0.08, 0],
+    "lower_arm": [-0.35, 0.93, 0.05],
+    "upper_leg": [0.14, -1, 0]
+  }
+}

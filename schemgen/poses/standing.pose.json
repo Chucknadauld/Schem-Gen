@@ -1,0 +1,21 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "standing",
+  "label": "Standing",
+  "group": "Standing",
+  "description": "Relaxed, arms by the sides.",
+  "order": 0,
+  "bones": {
+    "hips": {"dir": [0, 1, 0], "fwd": [0, 0, 1]},
+    "spine": [0, 1, 0],
+    "chest": [0, 1, 0],
+    "neck": [0, 1, 0],
+    "head": {"dir": [0, 1, 0], "fwd": [0, 0, 1]},
+    "upper_arm": [0.18, -1, 0.02],
+    "lower_arm": [0.12, -1, 0.12],
+    "upper_leg": [0.05, -1, 0],
+    "lower_leg": [0, -1, 0],
+    "foot": [0.12, -0.45, 0.9]
+  }
+}

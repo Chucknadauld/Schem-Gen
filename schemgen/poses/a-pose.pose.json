@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "a-pose",
+  "label": "A-pose",
+  "group": "Standing",
+  "description": "Arms half way down.",
+  "order": 2,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.72, -0.7, 0],
+    "lower_arm": [0.72, -0.7, 0],
+    "upper_leg": [0.03, -1, 0]
+  }
+}

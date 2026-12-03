@@ -414,3 +414,19 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px sol
 .compass button:hover { color: var(--text); border-color: var(--faint); }
 .compass button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .compass .mid { display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 10px; }
+
+/* ---- Pose tab ---- */
+.poselabel { font-size: 11px; color: var(--faint); margin: 10px 0 5px; }
+.poselabel:first-child { margin-top: 0; }
+.posegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.posecard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 2px 6px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--raised); color: var(--muted); font: inherit; font-size: 11px; line-height: 1.2; cursor: pointer; min-width: 0; }
+.posecard span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; }
+.posecard:hover { background: var(--hover); color: var(--text); border-color: var(--line2); }
+.posecard.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.posecard .del { position: absolute; top: 2px; right: 2px; display: none; padding: 1px; border-radius: 4px; background: var(--panel); color: var(--muted); }
+.posecard .del .ic { width: 12px; height: 12px; }
+.posecard:hover .del { display: block; }
+.posecard .del:hover { color: var(--err); }
+.vplabel { position: absolute; z-index: 6; pointer-events: none; padding: 2px 7px; border-radius: 5px; background: rgba(16, 18, 20, 0.86); color: #fff; font-size: 12px; white-space: nowrap; }
+.pane .switch + .switch { margin-top: 6px; }

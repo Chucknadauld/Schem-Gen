@@ -1,0 +1,20 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "knees-up",
+  "label": "Hugging knees",
+  "group": "Ground",
+  "description": "Sitting with the knees pulled up.",
+  "order": 32,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.95, -0.3], "fwd": [0, 0.3, 0.95]},
+    "spine": [0, 0.98, 0.1],
+    "chest": [0, 0.9, 0.43],
+    "neck": [0, 0.97, 0.25],
+    "upper_leg": [0.1, 0.45, 0.89],
+    "lower_leg": [0.03, -0.9, 0.43],
+    "upper_arm": [0.1, -0.5, 0.86],
+    "lower_arm": [-0.45, 0.05, 0.9]
+  }
+}

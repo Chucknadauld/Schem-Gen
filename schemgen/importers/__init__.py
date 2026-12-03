@@ -14,7 +14,7 @@ def load_mesh(
     material_overrides: dict[str, Any] | None = None,
     image_axis: str = "vertical",
 ) -> Mesh:
-    """Load `.obj`/`.stl`/`.glb`/`.gltf`/`.png`/`.jpg` into a `Mesh`, repair materials and
+    """Load `.obj`/`.stl`/`.glb`/`.gltf`/`.vrm`/`.png`/`.jpg` into a `Mesh`, repair materials and
     apply config-level material overrides."""
     path = Path(path)
     ext = path.suffix.lower()
@@ -26,7 +26,7 @@ def load_mesh(
         from .stl import load_stl
 
         mesh = load_stl(path)
-    elif ext in (".glb", ".gltf"):
+    elif ext in (".glb", ".gltf", ".vrm"):
         from .gltf import load_gltf
 
         mesh = load_gltf(path)

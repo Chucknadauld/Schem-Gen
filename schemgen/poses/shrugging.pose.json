@@ -1,0 +1,15 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "shrugging",
+  "label": "Shrugging",
+  "group": "Standing",
+  "description": "Forearms out, palms open.",
+  "order": 12,
+  "base": "standing",
+  "bones": {
+    "upper_arm": [0.42, -0.88, 0.1],
+    "lower_arm": [0.76, 0.12, 0.64],
+    "head": {"dir": [0.08, 1, 0], "fwd": [0, 0, 1]}
+  }
+}
