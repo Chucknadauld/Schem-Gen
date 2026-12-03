@@ -116,13 +116,14 @@ def test_cli_lists_and_opens_saved_projects(tmp_path, monkeypatch, capsys):
 
     opened = {}
 
-    def fake_serve(model, cfg, port=None, open_browser=None, project=None):
-        opened.update(model=model, cfg=cfg, project=project)
+    def fake_serve(model, cfg, port=None, open_browser=None, project=None, fresh=True):
+        opened.update(model=model, cfg=cfg, project=project, fresh=fresh)
 
     monkeypatch.setattr("schemgen.studio.serve", fake_serve)
     monkeypatch.chdir(tmp_path)  # opening by name works from any folder
     assert cli.main(["studio", "keeper", "--no-open"]) == 0
     assert opened["model"] == model.resolve() and opened["project"] == "keeper"
+    assert opened["fresh"] is False  # a saved project is not forced hollow
     assert settings_from_config(opened["cfg"])["contrast"] == 1.4
     assert cli.main(["studio", "nope-not-saved"]) == 2
 
@@ -137,3 +138,15 @@ def test_save_right_after_a_change_keeps_that_change(tmp_path):
         saved = settings_from_config(Config.from_dict(yaml.safe_load(path.read_text())))
         assert saved["saturation"] == value
     _settle(session)
+
+
+def test_new_studio_starts_hollow_but_a_project_keeps_its_own(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCHEMGEN_HOME", str(tmp_path / "home"))
+    model = _obj(tmp_path)
+    fresh = StudioSession(model, _base(), fresh=True)
+    assert fresh.settings["hollow"] is True
+    off = _base()
+    off.studio.hollow = False
+    assert StudioSession(model, off, fresh=True).settings["hollow"] is False
+    # a reopened project (fresh=False) shows exactly what it was saved with
+    assert StudioSession(model, _base()).settings["hollow"] is False

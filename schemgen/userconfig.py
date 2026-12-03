@@ -2,7 +2,7 @@
 
 Load order, later wins: built-in defaults → user file → project file in the working folder →
 `--config FILE` → command-line flags. Any normal config key is allowed, plus `palettes_dir`
-(where saved palettes live and are looked up by name) and `studio: {port, open_browser}`.
+(where saved palettes live and are looked up by name) and `studio: {port, open_browser, hollow}`.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ render:
 studio:
   port: 8766
   open_browser: true
+  hollow: true       # new studios start with 'hollow' ticked (reopened projects keep their own)
 """
 
 

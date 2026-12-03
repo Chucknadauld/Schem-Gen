@@ -202,6 +202,9 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
         assert (folder / "project.yaml").exists() and (folder / "png" / "iso.png").exists()
         assert result["folder"] == str(folder)
         assert result["installed"] == [] and result["install_warnings"] == []
+        # every export also lands in the studio's Saved list, reopening with the same settings
+        assert result["saved"] == "cube_export"
+        assert [p["name"] for p in session.state()["saved"]] == ["cube_export"]
         # "also copy to Minecraft": writes out/NAME/ and copies into export.install_dir; a second
         # export of the same name is not overwritten (install_force off) and says so
         mc = tmp_path / "mc_schematics"

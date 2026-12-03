@@ -41,6 +41,7 @@ button.sec{background:#444}
 #report{font-family:ui-monospace,Menlo,monospace;font-size:11px;white-space:pre;max-height:220px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333}
 #yaml{font-family:ui-monospace,Menlo,monospace;font-size:10px;white-space:pre;max-height:200px;overflow:auto;background:#1a1a1a;padding:6px;border:1px solid #333;color:#9c9}
 details summary{cursor:pointer;color:#9ab;margin:10px 0 4px}
+#savedBox>summary{margin:0}#savedBox>summary h3{display:inline}#savedBox>summary .hint{text-transform:none;letter-spacing:0}
 .hint{color:#888;font-size:11px}
 #expMsg{white-space:pre-wrap;word-break:break-all}
 #projList .row{margin:2px 0;padding:2px 4px;border-radius:4px}
@@ -83,10 +84,11 @@ h3 .rst{float:right;font-size:11px;letter-spacing:0;text-transform:none;border:1
 <div class="row"><button id="openModel" title="pick a model file (for .obj pick the .mtl and textures too) — or just drag files onto the page">open model…</button><button class="sec" id="newTab" title="open another empty studio in a new browser tab (same as running schemgen studio again)">new tab</button><input type="file" id="modelFile" multiple hidden></div>
 <div id="upMsg" class="hint"></div>
 <div class="row"><button id="resetAll" title="put every setting and the palette back to how the studio started">reset everything</button></div>
-<h3>Saved</h3>
+<details id="savedBox" open><summary><h3>Saved <span class="hint" id="savedCount"></span></h3></summary>
 <div class="row"><input type="text" id="projName" placeholder="name this version" style="flex:1;width:auto"><button id="saveProj" title="save the model and every setting under this name">save</button></div>
 <div id="projList"></div>
 <div id="projMsg" class="hint"></div>
+</details>
 
 <h3>Model</h3>
 <div class="row"><label>rotate x</label><input type="range" id="rx" min="-180" max="180" step="1" data-k="rotate" data-i="0"><span class="val" id="rx_v">0</span></div>
@@ -464,9 +466,12 @@ $('resetAll').onclick = () => { resetEls(ctlEls); if (paletteChanged()) resetPal
 
 // --- saved projects (favourites) -------------------------------------------------------------------
 let savedKey = '', lastModel = null;
+try { if (localStorage.getItem('sgSavedOpen') === '0') $('savedBox').open = false; } catch (e) {}
+$('savedBox').ontoggle = () => { try { localStorage.setItem('sgSavedOpen', $('savedBox').open ? '1' : '0'); } catch (e) {} };
 function renderSaved(s){
   const key = JSON.stringify([s.saved, s.project]); if (key === savedKey) return; savedKey = key;
   const list = $('projList'); list.innerHTML = '';
+  $('savedCount').textContent = s.saved.length ? `(${s.saved.length})` : '';
   if (!s.saved.length) { list.innerHTML = '<div class="hint">nothing saved yet — name this version and press save</div>'; return; }
   for (const p of s.saved) {
     const cur = p.name === s.project, row = document.createElement('div'); row.className = 'row' + (cur ? ' cur' : '');
@@ -494,6 +499,7 @@ $('export').onclick = async () => { $('expMsg').textContent = 'exporting full ru
   const formats = [...document.querySelectorAll('.fmt:checked')].map(e => e.value);
   const r = await (await fetch('/api/export', {method:'POST', body: JSON.stringify({name: $('expName').value.trim() || undefined, formats, install: $('install').checked})})).json();
   $('expMsg').textContent = r.error || (`done → ${r.folder}`
+    + `\nsaved as “${r.saved}” in Saved`
     + (r.installed.length ? `\ncopied to Minecraft: ${r.installed.join(', ')}` : '')
     + (r.install_warnings.length ? `\nNOT copied: ${r.install_warnings.join('; ')}` : '')
     + `\nreproduce with: schemgen convert --config ${r.project}`); };

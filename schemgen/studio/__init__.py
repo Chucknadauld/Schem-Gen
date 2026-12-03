@@ -296,7 +296,9 @@ def list_projects(kind: str = "model") -> list[dict[str, Any]]:
 
 
 class StudioSession:
-    def __init__(self, model: str | Path | None, base: Config) -> None:
+    def __init__(self, model: str | Path | None, base: Config, fresh: bool = False) -> None:
+        """`fresh` = a new studio rather than a reopened project: start-up defaults such as
+        `studio.hollow` apply (a project keeps exactly the settings it was saved with)."""
         self.mesh: Mesh | None = None
         self.model: Path | None = None
         self.launcher: Any = None  # () -> url of a new, empty studio (the "new tab" button)
@@ -305,6 +307,8 @@ class StudioSession:
         self._open_request: tuple[Path, Config, str | None] | None = None
         self._keep_settings = False  # a dropped model keeps the current settings
         self._load(Path(model) if model is not None else None, base)
+        if fresh and base.studio.hollow:
+            self.settings["hollow"] = True
         self.lock = threading.Lock()
         self.pending: dict[str, Any] | None = dict(self.settings)
         self.event = threading.Event()
@@ -659,10 +663,12 @@ class StudioSession:
         project = run_folder / "project.yaml"
         project.write_text(cfg.dump_yaml())
         self.exports.append(str(run_folder))
+        saved = self.save_project(name)  # every export also shows up in the Saved list
         return {
             "folder": str(run_folder),
             "outputs": [str(p) for p in result.outputs],
             "project": str(project),
+            "saved": saved.stem,
             "installed": [str(p) for p in result.installed],
             "install_warnings": [w for w in result.warnings if w.startswith("install:")],
             "summary": summarize(result),
@@ -879,6 +885,7 @@ def serve(
     port: int | None = None,
     open_browser: bool | None = None,
     project: str | None = None,
+    fresh: bool = True,
 ) -> None:
     """Run the studio (empty when `model` is None: drop models onto the page). The page's
     "new tab" button starts another empty studio on the next free port in this same process,
@@ -887,8 +894,10 @@ def serve(
 
     servers: list[ThreadingHTTPServer] = []
 
-    def start(m: str | Path | None, cfg: Config, explicit: int | None) -> tuple[StudioSession, str]:
-        session = StudioSession(m, cfg)
+    def start(
+        m: str | Path | None, cfg: Config, explicit: int | None, new: bool = True
+    ) -> tuple[StudioSession, str]:
+        session = StudioSession(m, cfg, fresh=new)
         session.launcher = launch
         server = _bind(session, explicit, cfg.studio.port)
         servers.append(server)
@@ -900,7 +909,7 @@ def serve(
         print(f"schemgen studio (new tab): {url}")
         return url
 
-    session, url = start(model, base, port)
+    session, url = start(model, base, port, fresh)
     session.project = project
     print(f"schemgen studio: {url}  (Ctrl-C to stop)")
     if open_browser if open_browser is not None else base.studio.open_browser:

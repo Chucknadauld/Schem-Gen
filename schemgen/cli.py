@@ -522,7 +522,10 @@ def cmd_studio(args: argparse.Namespace) -> int:
             return 2
         model = Path(cfg.input).expanduser()
     name = project.stem if project is not None and project.parent == projects_dir() else None
-    serve(model, cfg, port=args.port, open_browser=False if args.no_open else None, project=name)
+    serve(
+        model, cfg, port=args.port, open_browser=False if args.no_open else None, project=name,
+        fresh=project is None,
+    )
     return 0
 
 

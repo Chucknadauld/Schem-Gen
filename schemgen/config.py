@@ -134,6 +134,7 @@ class ArtConfig:
 class StudioConfig:
     port: int = 8766
     open_browser: bool = True
+    hollow: bool = True  # a new studio (not a reopened project) starts with `hollow` ticked
 
 
 @dataclass
