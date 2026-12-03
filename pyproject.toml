@@ -50,7 +50,7 @@ target-version = "py311"
 select = ["E", "F", "I", "UP", "B", "NPY"]
 
 [tool.ruff.lint.per-file-ignores]
-"schemgen/preview3d.py" = ["E501"]  # embedded page JavaScript
+"schemgen/viewer.py" = ["E501"]  # embedded page template
 
 [tool.mypy]
 strict = true

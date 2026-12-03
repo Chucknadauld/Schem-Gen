@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schem Gen art studio</title>
+<link rel="stylesheet" href="/static/app.css">
+<!--THREE_IMPORTMAP-->
+</head><body>
+<noscript><p style="padding:24px">Schem Gen needs JavaScript turned on for this page.</p></noscript>
+<script type="module" src="/static/art.js"></script>
+<script>
+// If the page code never starts (very old browser, or an extension blocked it), say so instead of a blank page.
+setTimeout(function () {
+  if (window.__sgReady) return;
+  var p = document.createElement('p');
+  p.style.cssText = 'position:fixed;left:16px;bottom:16px;right:16px;padding:12px 14px;background:#3a1d1d;color:#ffb3ad;border-radius:8px;z-index:999';
+  p.textContent = 'This page did not start. Try a current Chrome, Edge, Firefox or Safari, or turn off extensions for this page.';
+  document.body.appendChild(p);
+}, 8000);
+</script>
+</body></html>

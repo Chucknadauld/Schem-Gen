@@ -1,8 +1,9 @@
-"""`schemgen art-studio` — the live editor for flat designs (text / pictures).
+"""The art studio: the live editor for flat designs (text / pictures).
 
 Same shape as the model studio (`schemgen.studio`): one `ArtSession`, a worker thread that
-rebuilds the design after every change, a page that polls `/api/state` and redraws the 3D view.
-Settings are the `ArtConfig` fields plus a few colour/palette controls for colour pictures.
+rebuilds the design after every change, and a page (`schemgen/app/static/art.*`, served by
+`schemgen.app`) that polls `state()` and redraws the 3D view. Settings are the `ArtConfig`
+fields plus a few colour/palette controls for colour pictures.
 """
 
 from __future__ import annotations
@@ -10,16 +11,11 @@ from __future__ import annotations
 import base64
 import copy
 import io
-import json
 import threading
 import time
-import webbrowser
 from dataclasses import asdict, replace
-from http.server import ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
@@ -30,10 +26,10 @@ from ..modifiers import normalise_modifier
 from ..palette import list_presets, resolve_palette
 from ..preview3d import face_payload
 from ..report import Report, build_report, format_count
-from ..studio import StudioHandler, _bind, _safe_name, list_projects, projects_dir
+from ..studio import _has_stock, _safe_name, export_extensions, export_summary, projects_dir, save_thumb
 from . import build, design_name, design_view
 from .canvas import BlockPick, Canvas
-from .fonts import FontInfo, catalogue, preview_sheet, user_fonts_dir
+from .fonts import FontInfo, catalogue, preview_line, user_fonts_dir
 from .place import FACINGS, normalise_facing
 
 EXTRA_DEFAULTS: dict[str, Any] = {
@@ -122,7 +118,8 @@ class ArtSession:
         self.timings: dict[str, float] = {}
         self.exports: list[str] = []
         self.warnings: list[str] = []
-        self._sheet_cache: tuple[str, bytes] | None = None
+        self._font_cache: dict[tuple[str, str], bytes] = {}
+        self._open_name: str | None = None
         self._thread = threading.Thread(target=self._worker, daemon=True)
         self._thread.start()
         self.event.set()
@@ -143,7 +140,7 @@ class ArtSession:
         return settings_to_config(self.latest, self.base)
 
     # -- saved designs -------------------------------------------------------------------
-    def save_project(self, name: str) -> Path:
+    def save_project(self, name: str, thumb: str | None = None) -> Path:
         import yaml
 
         name = _safe_name(name)
@@ -157,6 +154,7 @@ class ArtSession:
         shown = f'"{name}"' if " " in name else name
         header = f"# Schem Gen design '{name}' — reopen with: schemgen art-studio {shown}\n"
         path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        save_thumb(name, thumb)
         self.project = name
         return path
 
@@ -197,7 +195,7 @@ class ArtSession:
                 self.base = req
                 self.settings = settings_from_config(req)
                 self.latest = self.settings
-                self.project = getattr(self, "_open_name", None)
+                self.project = self._open_name
                 self.defaults = None
                 s = dict(self.settings)
             if s is None:
@@ -240,58 +238,107 @@ class ArtSession:
         self.message = "ok"
 
     # -- views -----------------------------------------------------------------------------
-    def fonts(self) -> list[dict[str, Any]]:
-        return [{"name": f.name, "category": f.category, "source": f.source} for f in catalogue(system=False)]
+    def font_preview(self, name: str, text: str) -> bytes:
+        """One font drawing `text`: a transparent PNG with light ink, for the font list."""
+        key = (name, text)
+        if key not in self._font_cache:
+            font = next((f for f in catalogue(system=False) if f.name == name), None)
+            if font is None:
+                raise FileNotFoundError(f"no font called {name!r}")
+            buf = io.BytesIO()
+            preview_line(font, text or "Schem Gen", size=30).save(buf, "PNG")
+            if len(self._font_cache) > 600:
+                self._font_cache.clear()
+            self._font_cache[key] = buf.getvalue()
+        return self._font_cache[key]
 
-    def font_sheet(self, text: str) -> bytes:
-        fonts = catalogue(system=False)
-        if self._sheet_cache and self._sheet_cache[0] == text:
-            return self._sheet_cache[1]
-        img = preview_sheet(fonts, text or "Schem Gen", size=30, columns=1)
-        buf = io.BytesIO()
-        img.save(buf, "PNG")
-        self._sheet_cache = (text, buf.getvalue())
-        return self._sheet_cache[1]
+    def image_bytes(self) -> tuple[bytes, str]:
+        """The picture in use (for the small preview on the Picture tab)."""
+        image = self.latest.get("image")
+        if not image:
+            raise FileNotFoundError("no picture")
+        path = self.config().resolve_path(str(image)).expanduser()
+        if not path.is_file():
+            raise FileNotFoundError(f"picture not found: {image}")
+        ctype = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+        return path.read_bytes(), ctype
 
-    def state(self) -> dict[str, Any]:
-        rows = []
-        if self.report is not None:
-            rows = [
-                {"id": r.name, "name": r.name.removeprefix("minecraft:"), "count": r.count,
-                 "text": format_count(r.count, r.name)}
-                for r in self.report.rows[:40]
-            ]  # fmt: skip
+    def install_dir(self) -> Path:
         from ..pipeline import default_schematics_dir
 
         d = self.base.export.install_dir
-        info = dict(self.canvas.info) if self.canvas is not None else {}
+        return Path(d).expanduser() if d else default_schematics_dir()
+
+    def is_busy(self) -> bool:
+        return self.busy or self.pending is not None or self._open_request is not None
+
+    def summary(self) -> dict[str, Any]:
+        """One line about this studio for the home screen."""
+        text = " ".join(str(self.latest.get("text") or "").split())
+        image = self.latest.get("image")
         return {
+            "title": self.project or text[:40] or (Path(str(image)).stem if image else "New design"),
+            "subtitle": "text" + (" + picture" if image else "") if text else "picture",
             "project": self.project,
-            "saved": list_projects(kind="art"),
-            "settings": self.settings,
-            "defaults": self.defaults,
-            "busy": self.busy,
+            "busy": self.is_busy(),
+            "dims": [int(x) for x in self.blocks.dims] if self.blocks is not None else None,
+            "total": self.report.total_blocks if self.report else 0,
+        }
+
+    def state(self, known_version: int | None = None) -> dict[str, Any]:
+        """What the page polls; settings, starting values and the materials list are left out
+        when the page already has this `version`."""
+        cfg = self.config()
+        out: dict[str, Any] = {
+            "project": self.project,
+            "name": design_name(cfg),
+            "busy": self.is_busy(),
             "message": self.message,
             "error": self.error,
             "warnings": self.warnings,
             "version": self.version,
             "timings": self.timings,
             "dims": [int(x) for x in self.blocks.dims] if self.blocks is not None else None,
-            "info": info,
+            "info": dict(self.canvas.info) if self.canvas is not None else {},
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
-            "report": rows,
+            "exports": self.exports,
+            "install_dir": str(self.install_dir()),
+            "install_default": bool(self.base.export.install),
+            "out_dir": str(Path("out").resolve()),
+            "design_view": design_view(cfg.art),
+            "has_helpers": bool(cfg.art.temp or cfg.art.floor) and cfg.art.orientation != "flat",
+        }
+        if known_version != self.version:
+            rows = [
+                {"id": r.name, "name": r.name.removeprefix("minecraft:"), "count": r.count,
+                 "text": format_count(r.count, r.name)}
+                for r in (self.report.rows if self.report is not None else [])
+            ]  # fmt: skip
+            out.update(settings=self.settings, defaults=self.defaults, report=rows)
+        return out
+
+    def blocks_payload(self, design: bool = False) -> dict[str, Any] | None:
+        """Faces for the 3D view; `design` leaves out the temp layer and floor strip."""
+        return self.payload_design if design else self.payload
+
+    def catalogue(self) -> dict[str, Any]:
+        """Everything the page needs once: atlas blocks, fonts, facings, palettes."""
+        user = self._user_palettes()
+        return {
+            "atlas": self.atlas_catalogue(),
+            "atlas_size": int(self.atlas.atlas_size),
             "fonts": self.fonts(),
             "fonts_dir": str(user_fonts_dir()),
             "facings": list(FACINGS),
-            "presets": list_presets() + self._user_palettes(),
-            "atlas": self.atlas_catalogue(),
-            "yaml": self.config().dump_yaml(),
-            "exports": self.exports,
-            "install_dir": str(Path(d).expanduser() if d else default_schematics_dir()),
-            "design_view": design_view(self.config().art),
-            "name": design_name(self.config()),
+            "palettes": [
+                {"name": n, "yours": n in user, "stock": _has_stock(n, self.base)}
+                for n in sorted(set(user)) + [n for n in list_presets() if n not in user]
+            ],
         }
+
+    def fonts(self) -> list[dict[str, Any]]:
+        return [{"name": f.name, "category": f.category, "source": f.source} for f in catalogue(system=False)]
 
     def _user_palettes(self) -> list[str]:
         from ..userconfig import palette_search_dirs
@@ -311,120 +358,48 @@ class ArtSession:
         return out
 
     def export(
-        self, name: str, formats: list[str], install: bool, out_dir: str | None = None
+        self,
+        name: str,
+        formats: list[str],
+        install: bool,
+        out_dir: str | None = None,
+        thumb: str | None = None,
     ) -> dict[str, Any]:
         from ..pipeline import summarize
         from . import run
 
         cfg = self.config()
         folder = Path(out_dir) if out_dir else Path("out")
-        name = _safe_name(name or design_name(cfg))
+        name = _safe_name(name or self.project or design_name(cfg))
         cfg.export.name = name
-        cfg.export.outputs = [
-            str(folder / name / f"{name}.{fmt.lstrip('.')}") for fmt in (formats or ["litematic"])
-        ]
+        cfg.export.outputs = [str(folder / name / f"{name}.{ext}") for ext in export_extensions(formats)]
         cfg.export.install = bool(install)
         cfg.render.views = ["all"]
         cfg.render.viewer = True
         cfg.report = True
         result = run(cfg, progress=False)
         run_folder = result.outputs[0].parent
-        self.exports.append(str(run_folder))
-        return {
-            "folder": str(run_folder),
-            "outputs": [str(p) for p in result.outputs],
-            "project": str(run_folder / "project.yaml"),
-            "installed": [str(p) for p in result.installed],
-            "install_warnings": [w for w in result.warnings if w.startswith("install:")],
-            "summary": summarize(result),
-        }
-
-
-def _page_html() -> str:
-    from ..preview3d import MESH_JS
-    from ..threejs import IMPORTMAP_MARKER, importmap_tag, watchdog
-
-    page = resources.files("schemgen.art").joinpath("page.html").read_text(encoding="utf-8")
-    page = page.replace(IMPORTMAP_MARKER, importmap_tag()).replace("<!--THREE_WATCHDOG-->", watchdog("msg"))
-    return page.replace("/*MESH_JS*/", MESH_JS)
-
-
-class ArtHandler(StudioHandler):
-    session: ArtSession  # type: ignore[assignment]
-
-    def do_GET(self) -> None:  # noqa: N802
-        url = urlparse(self.path)
-        s = self.session
-        q = parse_qs(url.query)
-        try:
-            if url.path in ("/", "/index.html"):
-                self._send(200, _page_html().encode("utf-8"), "text/html; charset=utf-8")
-            elif url.path == "/api/state":
-                self._json(s.state())
-            elif url.path == "/api/blocks":
-                p = s.payload_design if q.get("design", ["0"])[0] == "1" else s.payload
-                self._json(p or {"count": 0, "dims": [0, 0, 0], "atlasSize": 1})
-            elif url.path == "/api/sheet.png":
-                if s.atlas.sheet_path is None:
-                    self._send(404, b"no sheet", "text/plain")
-                else:
-                    self._send(200, s.atlas.sheet_path.read_bytes(), "image/png")
-            elif url.path == "/api/fonts.png":
-                self._send(200, s.font_sheet(q.get("text", [""])[0][:40]), "image/png")
-            else:
-                self._send(404, b"not found", "text/plain")
-        except Exception as exc:  # noqa: BLE001
-            self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
-
-    def do_POST(self) -> None:  # noqa: N802
-        url = urlparse(self.path)
-        s = self.session
-        length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
-        try:
-            if url.path == "/api/settings":
-                s.update(body)
-                self._json({"ok": True})
-            elif url.path == "/api/project/save":
-                p = s.save_project(str(body.get("name") or ""))
-                self._json({"ok": True, "path": str(p), "name": p.stem})
-            elif url.path == "/api/project/open":
-                s.open_project(str(body.get("name") or ""))
-                self._json({"ok": True})
-            elif url.path == "/api/image":
-                p = s.save_image(str(body.get("name") or "picture.png"), str(body.get("data") or ""))
-                s.update({"image": str(p)})
-                self._json({"ok": True, "path": str(p)})
-            elif url.path == "/api/export":
-                self._json(s.export(str(body.get("name") or ""), list(body.get("formats") or ["litematic"]),
-                                    bool(body.get("install")), body.get("out_dir")))  # fmt: skip
-            else:
-                self._send(404, b"not found", "text/plain")
-        except Exception as exc:  # noqa: BLE001
-            self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
-
-
-def make_server(session: ArtSession, port: int = 8767, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    handler = type("BoundArtHandler", (ArtHandler,), {"session": session})
-    return ThreadingHTTPServer((host, port), handler)
+        self.exports.append(str(run_folder.resolve()))
+        saved = self.save_project(name, thumb)  # every export also shows up in the saved projects
+        return export_summary(result, run_folder, run_folder / "project.yaml", saved.stem, summarize(result))
 
 
 def serve(
     base: Config, port: int | None = None, open_browser: bool | None = None, project: str | None = None
 ) -> None:
-    session = ArtSession(base)
-    session.project = project
-    server = _bind(session, port, base.studio.port + 1, factory=make_server)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"schemgen art-studio: {url}  (Ctrl-C to stop)")
-    if open_browser if open_browser is not None else base.studio.open_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    """Start the app with an art studio open for `base.art`. Ctrl-C stops it."""
+    from ..app import App
+    from ..app import serve as serve_app
+
+    app = App()
+    start = app.path(app.new_art(base, project=project))
+    serve_app(
+        app,
+        start,
+        port=port,
+        default_port=base.studio.port,
+        open_browser=open_browser if open_browser is not None else base.studio.open_browser,
+    )
 
 
 __all__ = ["ArtSession", "BlockPick", "FontInfo", "serve", "settings_from_config", "settings_to_config"]

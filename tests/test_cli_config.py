@@ -87,7 +87,8 @@ def test_convert_cli_end_to_end(tmp_path, capsys):
     assert bg.dims.tolist() == [9, 9, 9]
     assert all(n.endswith("_concrete") or n == "minecraft:air" for n in bg.palette)
     text = capsys.readouterr().out
-    assert "Total:" in text and "Outputs:" in text
+    assert "Total:" in text and "Wrote" in text and "cube.litematic" in text
+    assert "3D viewer" in text and "Materials list" in text and "Project file" in text
 
 
 def test_split_commands(tmp_path, capsys):

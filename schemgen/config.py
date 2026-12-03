@@ -157,11 +157,13 @@ class Config:
     studio: StudioConfig = field(default_factory=StudioConfig)
     art: ArtConfig = field(default_factory=ArtConfig)
     base_dir: str | None = None  # directory config-relative paths resolve against
+    source: str | None = None  # the --config file this was loaded from (never written out)
 
     # -- serialisation ---------------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d.pop("base_dir", None)
+        d.pop("source", None)
         return d
 
     def dump_yaml(self) -> str:

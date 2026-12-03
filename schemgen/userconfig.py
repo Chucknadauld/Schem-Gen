@@ -109,6 +109,8 @@ def load_layered(explicit: str | Path | None = None, cwd: Path | None = None) ->
     cfg = Config.from_dict(data)
     if base_dir is not None:
         cfg.base_dir = base_dir
+    if explicit is not None:
+        cfg.source = str(explicit)
     return cfg
 
 

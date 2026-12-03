@@ -1,14 +1,16 @@
 """Command-line interface.
 
-schemgen convert model.obj -o build.litematic --size 120 --palette wool --render all --report
+schemgen                                   open the app in the browser (home screen)
+schemgen studio model.glb                  open a model in the live studio
+schemgen art-studio "Hello"                design a text / picture wall in the live editor
+schemgen convert model.obj -o out/build --size 120 --palette wool --hollow
 schemgen convert --config project.yaml
-schemgen voxelise model.stl -o model.vf_voxels.npz
-schemgen assign model.vf_voxels.npz -o model.vf_blocks.npz --palette concrete
-schemgen export model.vf_blocks.npz -o model.schem -o model.mcfunction --datapack out/pack
-schemgen render build.litematic --view iso --view top --slices --ghost
-schemgen report build.litematic
-schemgen palette list | show NAME | preview NAME -o sheet.png
-schemgen generate --script heart.py -o heart.litematic --palette wool
+schemgen art "Hello" --font Bangers --outline black_concrete --outline-width 2
+schemgen render | report | view | export build.litematic
+schemgen palette list | show NAME | preview NAME
+schemgen voxelise … ; schemgen assign … ; schemgen export …      (stage by stage)
+
+`schemgen --help` prints the overview below; every command has its own `--help`.
 """
 
 from __future__ import annotations
@@ -30,119 +32,224 @@ ALGORITHMS = ["ray", "bvh_ray", "ncrb", "bvh_ray_thickness", "solid"]
 
 # -- shared argument groups ---------------------------------------------------------------------------
 def _add_import_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("import / preprocess")
-    g.add_argument("--image-axis", choices=["vertical", "flat"], help="orientation of an image input plane")
+    g = p.add_argument_group("the model")
+    g.add_argument("--rotate", metavar="X,Y,Z", help="turn the model: degrees around each axis, e.g. 0,90,0")
     g.add_argument(
-        "--pre", action="append", metavar="OP", help="preprocess op, e.g. rotate=90,0,0 swap_yz center"
+        "--swap-yz", action="store_true", default=None, help="stand up a Z-up model (most STL files)"
+    )
+    g.add_argument("--mirror", choices=["x", "y", "z"], help="flip the model along an axis")
+    g.add_argument(
+        "--pre",
+        action="append",
+        metavar="STEP",
+        help="any other mesh step, in order (repeatable): scale=2, translate=0,10,0, center, "
+        "drop_to_floor, decimate=target_tris=200000, script=file.py",
+    )
+    g.add_argument(
+        "--image-axis", choices=["vertical", "flat"], help="a picture input stands up (default) or lies flat"
     )
 
 
 def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("voxelise")
+    g = p.add_argument_group("size and shape")
+    g.add_argument("--size", type=int, help="blocks along the side picked by --axis (default 80)")
     g.add_argument(
         "--axis",
         choices=["x", "y", "z", "longest"],
-        help="axis that --size applies to (default y; longest = the model's longest side)",
+        help="the side --size measures: y = height (default), longest = the model's longest side",
     )
-    g.add_argument("--size", type=int, help="blocks along the constraint axis (default 80)")
-    g.add_argument("--size-xyz", type=int, nargs=3, metavar=("W", "H", "D"), help="non-uniform fit")
-    g.add_argument("--voxel-size", type=float, help="world units per block (alternative to --size)")
-    g.add_argument("--algorithm", choices=ALGORITHMS, help="voxeliser (default ray)")
-    g.add_argument("--multisample", dest="multisample", action="store_true", default=None)
-    g.add_argument("--no-multisample", dest="multisample", action="store_false")
-    g.add_argument("--overlap", choices=["average", "first"], help="overlap rule (default average)")
-    g.add_argument("--fill-interior", action="store_true", default=None, help="flood-fill enclosed interiors")
-    g.add_argument("--vmod", action="append", metavar="MOD", help="voxel modifier, e.g. quantise:factor=32")
-    g.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise+dither")
+    g.add_argument(
+        "--size-xyz",
+        type=int,
+        nargs=3,
+        metavar=("W", "H", "D"),
+        help="exact width, height, depth (stretches)",
+    )
+    g.add_argument("--voxel-size", type=float, help="model units per block, instead of --size")
+    g.add_argument("--hollow", action="store_true", default=None, help="keep only the outer shell")
+    g.add_argument("--fill-interior", action="store_true", default=None, help="fill enclosed spaces solid")
+    g.add_argument(
+        "--algorithm",
+        choices=ALGORITHMS,
+        help="how the surface is sampled: ray (default), bvh_ray, ncrb (tighter shell), "
+        "bvh_ray_thickness (thicker walls), solid (watertight models)",
+    )
+    g.add_argument(
+        "--multisample",
+        dest="multisample",
+        action="store_true",
+        default=None,
+        help="average 16 texture samples per block (default)",
+    )
+    g.add_argument(
+        "--no-multisample", dest="multisample", action="store_false", help="one sample: faster, noisier"
+    )
+    g.add_argument(
+        "--overlap",
+        choices=["average", "first"],
+        help="colour where surfaces share a block (default average)",
+    )
+    c = p.add_argument_group("colours")
+    c.add_argument("--colours", type=int, metavar="N", help="reduce the model to N colours before matching")
+    c.add_argument(
+        "--vmod",
+        action="append",
+        metavar="MOD",
+        help="colour/voxel step, in order (repeatable): quantise:factor=32, "
+        "dither:mode=ordered,magnitude=32, adjust:brightness=0.1,saturation=1.3, kmeans:clusters=16, "
+        "hollow_fill:mode=hollow, … (USAGE.md lists them all)",
+    )
+    c.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise + dither")
 
 
 def _add_assign_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("assign")
-    g.add_argument("--atlas", help="atlas name or .atlas.json path (default vanilla)")
-    g.add_argument("--palette", help="preset name or palette .json (default all)")
-    g.add_argument("--include", action="append", metavar="GLOB", help="add blocks (repeatable, globs ok)")
-    g.add_argument("--exclude", action="append", metavar="GLOB", help="remove blocks (repeatable, globs ok)")
-    g.add_argument("--palette-from-counts", metavar="REPORT_JSON", help="palette = blocks used in a report")
-    g.add_argument("--smoothness", type=float, help="0.0-2.0, trades colour accuracy for flat textures")
-    g.add_argument("--fallable", choices=["replace_falling", "replace_fallable", "do_nothing"])
-    g.add_argument("--no-contextual", action="store_true", default=None, help="disable smart averaging")
-    g.add_argument("--lighting", action="store_true", default=None, help="swap dark blocks for emissive ones")
-    g.add_argument("--light-threshold", type=int, help="0-14; blocks lit below this get swapped (default 1)")
-    g.add_argument("--colour-space", choices=["rgb", "lab"])
+    g = p.add_argument_group("blocks")
     g.add_argument(
-        "--bmod", action="append", metavar="MOD", help="block modifier, e.g. merge_rare:min_count=200"
+        "--palette", help="which blocks may be used: a name (see `schemgen palette list`) or a .json file"
+    )
+    g.add_argument("--include", action="append", metavar="GLOB", help="also allow these (repeatable)")
+    g.add_argument(
+        "--exclude", action="append", metavar="GLOB", help='never use these, e.g. "*_terracotta" (repeatable)'
+    )
+    g.add_argument(
+        "--palette-from-counts", metavar="REPORT_JSON", help="only the blocks an earlier build's report used"
+    )
+    g.add_argument(
+        "--smoothness", type=float, help="0-2: higher prefers calm textures over exact colour (default 0.2)"
+    )
+    g.add_argument(
+        "--min-per-block",
+        type=int,
+        metavar="N",
+        help="swap block types used fewer than N times for the nearest block that stays",
+    )
+    g.add_argument(
+        "--fallable",
+        choices=["replace_falling", "replace_fallable", "do_nothing"],
+        help="sand, gravel…: swap the ones that would fall (default), never use them, or leave them",
+    )
+    g.add_argument(
+        "--no-contextual",
+        action="store_true",
+        default=None,
+        help="match overall block colour, not visible faces",
+    )
+    g.add_argument(
+        "--colour-space", choices=["rgb", "lab"], help="how colour distance is measured (default rgb)"
+    )
+    g.add_argument(
+        "--lighting", action="store_true", default=None, help="swap blocks in darkness for glowing ones"
+    )
+    g.add_argument("--light-threshold", type=int, help="0-14; blocks lit below this get swapped (default 1)")
+    g.add_argument(
+        "--atlas", help="block textures: vanilla (default) or an .atlas.json from `schemgen atlas build`"
+    )
+    g.add_argument(
+        "--bmod",
+        action="append",
+        metavar="MOD",
+        help="step on the finished blocks (repeatable): replace:from=*_concrete_powder,to=sand, "
+        "restrict:allow=*_wool, merge_rare:min_count=200, script:path=f.py",
     )
 
 
 def _add_export_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("export")
+    g = p.add_argument_group("output files")
     g.add_argument(
-        "-o", "--output", action="append", metavar="FILE", help="output file(s); format by extension"
+        "-o",
+        "--output",
+        action="append",
+        metavar="PATH",
+        help="out/NAME (a folder, .litematic inside) or out/NAME.schem to pick the format: .litematic "
+        ".schem .nbt .mcfunction .zip .schematic .glb .json; repeat for several formats",
     )
-    g.add_argument("--mc-version", help="target Minecraft version for DataVersion (default 1.20.1)")
-    g.add_argument("--no-gzip", action="store_true", default=None, help="write uncompressed NBT (Meteor)")
+    g.add_argument("--mc-version", help="Minecraft version written into the file (default 1.20.1)")
+    g.add_argument("--no-gzip", action="store_true", default=None, help="uncompressed NBT (Meteor Client)")
     g.add_argument(
-        "--region-max", type=int, help="split .litematic into regions of at most N blocks per axis"
+        "--region-max", type=int, help="split a .litematic into regions of at most N blocks per side"
     )
-    g.add_argument("--author")
-    g.add_argument("--name")
-    g.add_argument("--description")
-    g.add_argument("--schem-version", type=int, choices=[2, 3])
-    g.add_argument("--json-variant", choices=["indexed", "uncompressed"])
+    g.add_argument("--name", help="name stored in the schematic (default: the file name)")
+    g.add_argument("--author", help="author stored in the schematic")
+    g.add_argument("--description", help="description stored in the schematic")
+    g.add_argument("--schem-version", type=int, choices=[2, 3], help="Sponge .schem version (default 2)")
     g.add_argument(
-        "--no-nbt-tile", action="store_true", default=None, help="write one oversized structure .nbt"
+        "--json-variant", choices=["indexed", "uncompressed"], help=".json layout (default indexed)"
+    )
+    g.add_argument(
+        "--no-nbt-tile", action="store_true", default=None, help="one oversized .nbt instead of 48³ pieces"
     )
     g.add_argument("--datapack", metavar="DIR", help="with a .mcfunction output: also build a datapack here")
     g.add_argument("--namespace", help="datapack namespace (default schemgen)")
     g.add_argument("--max-commands", type=int, help="commands per .mcfunction part (default 60000)")
-    g.add_argument(
-        "--gltf-mode",
-        choices=["blocks", "voxels"],
-        help=".glb content: atlas-textured blocks or voxel colours",
-    )
+    g.add_argument("--gltf-mode", choices=["blocks", "voxels"], help=".glb: textured blocks or plain colours")
 
 
 def _add_render_args(p: argparse.ArgumentParser) -> None:
-    g = p.add_argument_group("render / report")
-    g.add_argument("--render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all (repeatable)")
+    g = p.add_argument_group("previews, materials list, Minecraft")
+    g.add_argument(
+        "--render", action="append", metavar="VIEW", help=f"preview pictures: {', '.join(VIEWS)} or all"
+    )
     g.add_argument(
         "--render-colours",
         choices=["textured", "block", "voxel"],
-        help="textured = real block textures as in game (default); block/voxel = flat colours",
+        help="textured = as in the game (default); block / voxel = flat colours",
     )
-    g.add_argument("--render-dir")
-    g.add_argument("--max-px", type=int)
-    g.add_argument("--scale", type=int, help="pixels per voxel")
-    g.add_argument("--no-ao", action="store_true", default=None)
+    g.add_argument("--render-dir", help="folder for the pictures (default: png/ in the run folder)")
+    g.add_argument("--max-px", type=int, help="longest side of a picture in pixels (default 1600)")
+    g.add_argument("--scale", type=int, help="pixels per block instead of --max-px")
+    g.add_argument("--no-ao", action="store_true", default=None, help="no corner shadows in the pictures")
     g.add_argument("--slices", action="store_true", default=None, help=argparse.SUPPRESS)
     g.add_argument("--ghost", action="store_true", default=None, help=argparse.SUPPRESS)
-    g.add_argument("--no-viewer", action="store_true", default=None, help="skip writing viewer.html")
+    g.add_argument("--no-viewer", action="store_true", default=None, help="do not write viewer.html")
     g.add_argument(
-        "--report", action="store_true", default=None, help="print the block report and write report.txt"
+        "--report", action="store_true", default=None, help="write the materials list (report.txt / .json)"
     )
     g.add_argument(
-        "--install",
-        action="store_true",
-        default=None,
-        help="copy the schematic into Minecraft's schematics folder",
+        "--install", action="store_true", default=None, help="also copy the schematic into Minecraft"
     )
     g.add_argument(
         "--install-dir", metavar="DIR", help="schematics folder (default: the official launcher's)"
     )
     g.add_argument(
-        "--force", action="store_true", default=None, help="with --install: replace an existing file"
+        "--force", action="store_true", default=None, help="with --install: replace a file of the same name"
     )
+    g.add_argument("--open", action="store_true", help="open the 3D viewer in the browser when done")
 
 
 def _add_common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--config", metavar="FILE", help="YAML/JSON project file")
-    p.add_argument("--seed", type=int)
-    p.add_argument(
-        "--cache", action="store_true", default=None, help="cache voxel/block stages next to the output"
+    g = p.add_argument_group("general")
+    g.add_argument("--config", metavar="FILE", help="a project file (YAML/JSON); flags still win")
+    g.add_argument("--dump-config", action="store_true", help="print the settings in effect and stop")
+    g.add_argument("--seed", type=int, help="random seed (same seed, same result)")
+    g.add_argument(
+        "--cache", action="store_true", default=None, help="keep the slow stages so re-runs are quick"
     )
-    p.add_argument("--dump-config", action="store_true", help="print the effective config and exit")
-    p.add_argument("-v", "--verbose", action="count", default=0)
-    p.add_argument("-q", "--quiet", action="store_true")
+    g.add_argument("-v", "--verbose", action="count", default=0, help="say more")
+    g.add_argument("-q", "--quiet", action="store_true", help="only warnings and the summary")
+
+
+def _step_name(step: Any) -> str | None:
+    if isinstance(step, str):
+        return step.partition(":")[0].partition("=")[0].strip()
+    if isinstance(step, dict) and len(step) == 1:
+        return str(next(iter(step)))
+    return None
+
+
+def _with_step(steps: list[Any], entry: dict[str, Any]) -> list[Any]:
+    """`steps` with `entry` in place of any step of the same name, else added at the end."""
+    name = _step_name(entry)
+    return [s for s in steps if _step_name(s) != name] + [entry]
+
+
+def _numbers(text: str, count: int, what: str) -> list[float]:
+    try:
+        values = [float(x) for x in str(text).replace(";", ",").split(",") if x.strip()]
+    except ValueError:
+        values = []
+    if len(values) != count:
+        raise ValueError(f"{what} needs {count} numbers like {','.join(['0'] * count)}, got {text!r}")
+    return values
 
 
 def _set(obj: Any, attr: str, value: Any) -> None:
@@ -238,14 +345,55 @@ def config_from_args(args: argparse.Namespace) -> Config:
         r.viewer = False
     if getattr(args, "report", None):
         cfg.report = True
+    # shortcuts for the commonest steps: each replaces a step of the same kind from --pre / --vmod /
+    # --bmod / the config, or is added after them (hollowing last, so it sees the final shape)
+    if getattr(args, "swap_yz", None):
+        cfg.preprocess = _with_step(cfg.preprocess, {"swap_yz": True})
+    if getattr(args, "rotate", None):
+        cfg.preprocess = _with_step(cfg.preprocess, {"rotate": _numbers(args.rotate, 3, "--rotate")})
+    if getattr(args, "mirror", None):
+        cfg.preprocess = _with_step(cfg.preprocess, {"mirror": args.mirror})
+    if getattr(args, "colours", None):
+        cfg.voxel_modifiers = _with_step(
+            cfg.voxel_modifiers, {"kmeans": {"clusters": int(args.colours), "seed": cfg.seed}}
+        )
+    if getattr(args, "hollow", None):
+        cfg.voxel_modifiers = _with_step(cfg.voxel_modifiers, {"hollow_fill": {"mode": "hollow"}})
+    if getattr(args, "min_per_block", None):
+        cfg.block_modifiers = _with_step(
+            cfg.block_modifiers, {"merge_rare": {"min_count": int(args.min_per_block)}}
+        )
     return cfg
+
+
+def _open_result(result: Any) -> None:
+    """`--open`: show the run's 3D viewer (else its folder) in the default browser / file manager."""
+    import webbrowser
+
+    target = result.viewer or (result.outputs[0].parent if result.outputs else None)
+    if target is not None:
+        webbrowser.open(Path(target).resolve().as_uri())
+
+
+class _ProgressSafeHandler(logging.Handler):
+    """Log lines go through tqdm so they land above the progress bar instead of through it."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        from tqdm import tqdm
+
+        try:
+            tqdm.write(self.format(record), file=sys.stderr)
+        except Exception:  # noqa: BLE001 — logging must never take the run down
+            self.handleError(record)
 
 
 def _setup_logging(args: argparse.Namespace) -> None:
     level = logging.WARNING if getattr(args, "quiet", False) else logging.INFO
     if getattr(args, "verbose", 0) >= 1:
         level = logging.DEBUG
-    logging.basicConfig(level=level, format="%(message)s", stream=sys.stderr)
+    handler = _ProgressSafeHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logging.basicConfig(level=level, handlers=[handler])
 
 
 # -- commands ---------------------------------------------------------------------------------------------
@@ -258,12 +406,15 @@ def cmd_convert(args: argparse.Namespace) -> int:
         return 0
     if not cfg.input:
         print(
-            "convert: an input model is required (positional INPUT or `input:` in the config)",
+            "convert: which model? Give a file, e.g.  schemgen convert model.glb -o out/build",
             file=sys.stderr,
         )
+        print("         (or run plain `schemgen` to drop a model into the app)", file=sys.stderr)
         return 2
     result = run(cfg, progress=not args.quiet)
     print(summarize(result))
+    if getattr(args, "open", False):
+        _open_result(result)
     return 0
 
 
@@ -488,16 +639,16 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 
 def cmd_studio(args: argparse.Namespace) -> int:
-    from .studio import find_project, list_projects, project_model, projects_dir, serve
+    from .studio import find_project, list_projects, project_kind, project_model, projects_dir, serve
 
-    if not args.input and not args.list:  # empty studio: drop models onto the page
+    if not args.input and not args.list:  # the home screen: drop a model there, or pick a saved project
         serve(None, config_from_args(args), port=args.port, open_browser=False if args.no_open else None)
         return 0
     if not args.input:
         saved = list_projects()
         if not saved:
-            print(f"No saved projects yet ({projects_dir()}). Start one with: schemgen studio")
-            print("then press 'save' in the studio's Saved section.")
+            print(f"No saved projects yet ({projects_dir()}).")
+            print("Run `schemgen`, open a model and press Save: it shows up here and on the home screen.")
             return 0
         print(f"Saved projects ({projects_dir()}):")
         for p in saved:
@@ -508,6 +659,8 @@ def cmd_studio(args: argparse.Namespace) -> int:
     arg = Path(args.input).expanduser()
     is_model = arg.is_file() and arg.suffix.lower() not in (".yaml", ".yml")
     project = None if is_model else find_project(args.input)
+    if project is not None and project_kind(project) == "art":  # a saved text / picture design
+        return cmd_art_studio(_art_args(args))
     if project is not None:
         # a saved name or a project.yaml: its settings layer over your config; flags still win
         args.config = str(project)
@@ -518,7 +671,10 @@ def cmd_studio(args: argparse.Namespace) -> int:
         cfg = config_from_args(args)
         if not cfg.input or not Path(cfg.input).expanduser().exists():
             print(f"studio: {args.input!r} is not a model file or a saved project", file=sys.stderr)
-            print("        run `schemgen studio` to list saved projects", file=sys.stderr)
+            print(
+                "        `schemgen studio --list` shows saved projects; plain `schemgen` opens the app",
+                file=sys.stderr,
+            )
             return 2
         model = Path(cfg.input).expanduser()
     name = project.stem if project is not None and project.parent == projects_dir() else None
@@ -531,6 +687,21 @@ def cmd_studio(args: argparse.Namespace) -> int:
         fresh=project is None,
     )
     return 0
+
+
+def _art_args(args: argparse.Namespace) -> argparse.Namespace:
+    """`schemgen studio NAME` for a saved design: the same request as `schemgen art-studio NAME`."""
+    return argparse.Namespace(
+        text=args.input,
+        image=None,
+        list=False,
+        port=args.port,
+        no_open=args.no_open,
+        config=None,
+        seed=getattr(args, "seed", None),
+        verbose=getattr(args, "verbose", 0),
+        quiet=getattr(args, "quiet", False),
+    )
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -727,6 +898,8 @@ def cmd_art(args: argparse.Namespace) -> int:
         return 2
     result = run(cfg, progress=not args.quiet)
     print(summarize(result))
+    if getattr(args, "open", False):
+        _open_result(result)
     return 0
 
 
@@ -767,129 +940,279 @@ def cmd_fonts(args: argparse.Namespace) -> int:
 
 def cmd_art_studio(args: argparse.Namespace) -> int:
     from .art.studio import serve
-    from .studio import find_project, list_projects, projects_dir
+    from .studio import find_project, list_projects, project_kind, projects_dir
 
-    if args.text and not Path(str(args.text)).expanduser().is_file():
-        project = find_project(args.text) if not getattr(args, "image", None) else None
-        if project is not None and "art" in (project.read_text() if project.is_file() else ""):
+    no_open = False if args.no_open else None
+    if args.list:
+        saved = list_projects(kind="art")
+        if not saved:
+            print(f"No saved designs yet ({projects_dir()}).")
+            print('Start one with: schemgen art-studio "Hi there"  and press Save.')
+            return 0
+        print(f"Saved designs ({projects_dir()}):")
+        for p in saved:
+            print(f"  {p['name']:24s} {p['model']}  ({p['modified']})")
+        print('\nOpen one with: schemgen art-studio NAME   (quote names with spaces: "my wall")')
+        return 0
+    if args.text and not getattr(args, "image", None) and not Path(str(args.text)).expanduser().is_file():
+        project = find_project(args.text)  # a saved design's name (or a project.yaml), not words
+        if project is not None and project_kind(project) == "art":
             args.config = str(project)
             args.text = None
             cfg = art_config_from_args(args)
             name = project.stem if project.parent == projects_dir() else None
-            serve(cfg, port=args.port, open_browser=False if args.no_open else None, project=name)
-            return 0
-    elif args.text is None and not args.image:
-        saved = [p for p in list_projects(kind="art")]
-        if saved:
-            print(f"Saved designs ({projects_dir()}):")
-            for p in saved:
-                print(f"  {p['name']:24s} {p['model']}  ({p['modified']})")
-            print('\nOpen one with: schemgen art-studio NAME, or start fresh: schemgen art-studio "Hi there"')
+            serve(cfg, port=args.port, open_browser=no_open, project=name)
             return 0
     cfg = art_config_from_args(args)
     if not cfg.art.text.strip() and not cfg.art.image:
         cfg.art.text = "Schem Gen"
-    serve(cfg, port=args.port, open_browser=False if args.no_open else None, project=None)
+    serve(cfg, port=args.port, open_browser=no_open, project=None)
     return 0
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    """Plain `schemgen`: the home screen in the browser."""
+    from .studio import serve
+    from .userconfig import load_layered
+
+    serve(
+        None,
+        load_layered(),
+        port=getattr(args, "port", None),
+        open_browser=False if getattr(args, "no_open", False) else None,
+    )
+    return 0
+
+
+OVERVIEW = """\
+usage: schemgen [COMMAND] [options]
+
+Turn a 3D model, a picture or a line of text into a Minecraft schematic.
+
+Start here
+  schemgen                      open the app in your browser: drop a model, start a text
+                                design, reopen saved projects
+  schemgen studio MODEL         open a model straight in the live studio (or a saved project's name)
+  schemgen art-studio "TEXT"    design a text / picture wall in the live editor
+
+Without the browser
+  convert     model -> schematic, 3D viewer, previews and materials list in one go
+  art         text and/or a picture -> a flat wall, floor or ceiling design
+  generate    build from a Python script instead of a model
+
+A finished build
+  render      preview pictures of a schematic        report    its materials list
+  view        a 3D viewer page for it                export    save it in another format
+
+Blocks, fonts, settings
+  palette     list / show / preview palettes; from-stash builds one from your chests
+  fonts       list / preview / install fonts for text designs
+  atlas       block textures for another Minecraft version or a resource pack
+  config      your settings file: init / show / path
+
+Stage by stage
+  voxelise    model -> voxels (.npz)                 assign    voxels -> blocks (.npz)
+
+`schemgen COMMAND --help` lists a command's options. USAGE.md is the one-page guide.
+"""
+
+EXAMPLES = {
+    "convert": """\
+examples:
+  schemgen convert statue.glb -o out/statue --size 200 --palette wool --hollow --report
+  schemgen convert thing.stl --swap-yz --rotate 0,90,0 --colours 16 --min-per-block 200
+  schemgen convert statue.glb -o out/statue.schem -o out/statue.litematic --install --open
+  schemgen convert --config out/statue/project.yaml         (repeat an earlier run exactly)
+""",
+    "studio": """\
+examples:
+  schemgen studio                      the home screen (same as plain `schemgen`)
+  schemgen studio statue.glb --size 200 --palette wool
+  schemgen studio "skull vivid"        reopen a saved project by name
+  schemgen studio out/statue/project.yaml
+  schemgen studio --list               saved projects
+""",
+    "art": """\
+examples:
+  schemgen art "Hello" --font Bangers --height 69 --outline black_concrete --outline-width 2
+  schemgen art "Hello" --facing east --temp netherrack --floor netherrack
+  schemgen art --image logo.png --orientation flat --palette wool
+""",
+    "art-studio": """\
+examples:
+  schemgen art-studio "Hello there"    start a design with these words
+  schemgen art-studio --image logo.png
+  schemgen art-studio "my wall"        reopen a saved design by name
+  schemgen art-studio --list           saved designs
+""",
+}
+
+
+USAGE = {
+    "app": "schemgen [app] [--port N] [--no-open]",
+    "convert": "schemgen convert MODEL [-o out/NAME] [options]",
+    "voxelise": "schemgen voxelise MODEL [-o voxels.npz] [options]",
+    "assign": "schemgen assign VOXELS.npz [-o blocks.npz] [options]",
+    "export": "schemgen export BUILD -o out/NAME.schem [options]",
+    "render": "schemgen render BUILD [--view iso] [options]",
+    "report": "schemgen report BUILD [--top N]",
+    "view": "schemgen view BUILD [-o viewer.html]",
+    "generate": "schemgen generate --script FILE [-o out/NAME] [options]",
+    "studio": "schemgen studio [MODEL | SAVED NAME | project.yaml] [options]",
+    "art": 'schemgen art "TEXT" [--image PICTURE] [-o out/NAME] [options]',
+    "art-studio": 'schemgen art-studio ["TEXT" | SAVED NAME] [options]',
+    "palette": "schemgen palette list | show NAME | preview NAME | from-stash EXPORT.json",
+    "fonts": "schemgen fonts list | preview [NAME…] | install NAME…",
+    "config": "schemgen config init | show | path",
+    "atlas": "schemgen atlas build --jar CLIENT.jar [--out FILE] | add --jar CLIENT.jar",
+}
+
+
+def _command(sub: Any, name: str, help: str, description: str | None = None) -> argparse.ArgumentParser:  # noqa: A002
+    import textwrap
+
+    text = description or help[0].upper() + help[1:] + "."
+    return sub.add_parser(  # type: ignore[no-any-return]
+        name,
+        help=help,
+        usage=USAGE.get(name),
+        description=textwrap.fill(text, 96),
+        epilog=EXAMPLES.get(name),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="schemgen", description="3D model → Minecraft schematic pipeline")
+    parser.format_help = lambda: OVERVIEW  # type: ignore[method-assign]
     parser.add_argument("--version", action="version", version=f"schemgen {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--no-open", action="store_true", help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
 
-    p = sub.add_parser("convert", help="model → schematic in one go")
-    p.add_argument("input", nargs="?", help="model file (.obj/.stl/.glb/.gltf/.png/.jpg)")
+    p = _command(sub, "app", "open the app in your browser (what plain `schemgen` does)")
+    p.add_argument("--port", type=int, help="port to serve on (default 8766, or the next free one)")
+    p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
+    p.set_defaults(func=cmd_app)
+
+    p = _command(
+        sub,
+        "convert",
+        "model → schematic, 3D viewer, previews and materials list in one go",
+        "Turn a model (.obj .stl .glb .gltf .vox, or a .png/.jpg as pixel art) into a schematic. "
+        "Everything a run writes goes into one folder, out/NAME/.",
+    )
+    p.add_argument("input", nargs="?", help="the model file")
     for add in (_add_import_args, _add_voxelise_args, _add_assign_args, _add_export_args, _add_render_args):
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_convert)
 
-    p = sub.add_parser("voxelise", help="model → voxel grid .npz")
-    p.add_argument("input", nargs="?")
+    p = _command(sub, "voxelise", "model → voxel grid .npz (first stage on its own)")
+    p.add_argument("input", nargs="?", help="the model file")
     for add in (_add_import_args, _add_voxelise_args, _add_common):
         add(p)
-    p.add_argument("-o", "--output", action="append", metavar="FILE")
+    p.add_argument("-o", "--output", action="append", metavar="FILE", help="where to write the .npz")
     p.set_defaults(func=cmd_voxelise)
 
-    p = sub.add_parser("assign", help="voxel grid .npz → block grid .npz")
-    p.add_argument("voxels")
+    p = _command(sub, "assign", "voxel grid .npz → block grid .npz (second stage on its own)")
+    p.add_argument("voxels", help="a .npz written by `schemgen voxelise`")
     for add in (_add_assign_args, _add_common):
         add(p)
-    p.add_argument("-o", "--output", action="append", metavar="FILE")
+    p.add_argument("-o", "--output", action="append", metavar="FILE", help="where to write the .npz")
     p.set_defaults(func=cmd_assign)
 
-    p = sub.add_parser("export", help="block grid (.npz/.litematic/.schem/.schematic/.nbt/.json) → file(s)")
-    p.add_argument("blocks")
+    p = _command(
+        sub, "export", "save a build (.npz .litematic .schem .schematic .nbt .json) in other formats"
+    )
+    p.add_argument("blocks", help="the build to read")
     for add in (_add_export_args, _add_common):
         add(p)
     p.set_defaults(func=cmd_export)
 
-    p = sub.add_parser("render", help="PNG previews / layer slices of a block grid or schematic")
-    p.add_argument("blocks")
-    p.add_argument("--view", dest="render", action="append", metavar="VIEW", help=f"{'|'.join(VIEWS)}|all")
-    p.add_argument("--render-colours", choices=["textured", "block", "voxel"])
-    p.add_argument("--render-dir", "--out-dir", dest="render_dir")
-    p.add_argument("--max-px", type=int)
-    p.add_argument("--scale", type=int)
-    p.add_argument("--no-ao", action="store_true", default=None)
-    p.add_argument("--slices", action="store_true", default=None)
-    p.add_argument("--ghost", action="store_true", default=None)
-    p.add_argument("--atlas")
+    p = _command(sub, "render", "preview pictures of a build or schematic")
+    p.add_argument("blocks", help="a schematic or block grid .npz")
+    p.add_argument(
+        "--view",
+        dest="render",
+        action="append",
+        metavar="VIEW",
+        help=f"{', '.join(VIEWS)} or all (repeatable)",
+    )
+    p.add_argument(
+        "--render-colours", choices=["textured", "block", "voxel"], help="textured (default) or flat colours"
+    )
+    p.add_argument("--render-dir", "--out-dir", dest="render_dir", help="folder for the pictures")
+    p.add_argument("--max-px", type=int, help="longest side of a picture in pixels (default 1600)")
+    p.add_argument("--scale", type=int, help="pixels per block instead of --max-px")
+    p.add_argument("--no-ao", action="store_true", default=None, help="no corner shadows")
+    p.add_argument(
+        "--slices", action="store_true", default=None, help="one picture per layer, for building by hand"
+    )
+    p.add_argument(
+        "--ghost", action="store_true", default=None, help="with --slices: the layer below at 30%%"
+    )
+    p.add_argument("--atlas", help="block textures to draw with (default vanilla)")
     _add_common(p)
     p.set_defaults(func=cmd_render)
 
-    p = sub.add_parser("report", help="block counts in shulkers/stacks")
-    p.add_argument("blocks")
-    p.add_argument("--json", metavar="FILE")
-    p.add_argument("--top", type=int)
+    p = _command(sub, "report", "the materials list of a build: shulker boxes, stacks, blocks")
+    p.add_argument("blocks", help="a schematic or block grid .npz")
+    p.add_argument("--json", metavar="FILE", help="where to write report.txt (report.json goes next to it)")
+    p.add_argument("--top", type=int, help="only print the N most used blocks")
     _add_common(p)
     p.set_defaults(func=cmd_report)
 
-    p = sub.add_parser(
-        "palette", help="list / show / preview palettes; from-stash EXPORT.json builds one with stock counts"
+    p = _command(
+        sub,
+        "palette",
+        "list / show / preview palettes; from-stash EXPORT.json builds one with stock counts",
+        "Palettes are the blocks a build may use. `list` shows them all, `show NAME` prints one, "
+        "`preview NAME` draws its blocks as a picture, `from-stash EXPORT.json` builds one from a "
+        "chest-tracker export (with how many of each block you own).",
     )
     p.add_argument("action", choices=["list", "show", "preview", "from-stash"])
     p.add_argument("name", nargs="?", help="palette name, or the export .json for from-stash")
     p.add_argument("--save-as", help="from-stash: palette name to write (default stash)")
     p.add_argument("--min", type=int, default=1, help="from-stash: leave out blocks you have fewer of")
-    p.add_argument("--atlas")
-    p.add_argument("--include", action="append")
-    p.add_argument("--exclude", action="append")
-    p.add_argument("-o", "--output", action="append")
+    p.add_argument("--atlas", help="block textures to check names against (default vanilla)")
+    p.add_argument("--include", action="append", metavar="GLOB", help="also include these blocks")
+    p.add_argument("--exclude", action="append", metavar="GLOB", help="leave these blocks out")
+    p.add_argument(
+        "-o", "--output", action="append", metavar="PNG", help="preview: where to write the picture"
+    )
     _add_common(p)
     p.set_defaults(func=cmd_palette)
 
-    p = sub.add_parser("generate", help="run a script on an empty grid (generator), then assign/export")
+    p = _command(sub, "generate", "build from a Python script instead of a model, then export as usual")
     p.add_argument(
         "--script",
         required=True,
         help="python file with apply(vx, ctx) (or apply(bl, ctx) with --kind block)",
     )
-    p.add_argument("--kind", choices=["voxel", "block"], default="voxel")
+    p.add_argument("--kind", choices=["voxel", "block"], default="voxel", help="what the script fills in")
     for add in (_add_voxelise_args, _add_assign_args, _add_export_args, _add_render_args):
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_generate)
 
-    p = sub.add_parser(
-        "studio", help="live tweaking in the browser: model → blocks with sliders and a palette editor"
+    p = _command(
+        sub,
+        "studio",
+        "the live studio in your browser: size, colours and blocks with a 3D preview",
+        "Open a model in the live studio. Without a model it opens the home screen, where you can "
+        "drop one in or pick a saved project. Any option below sets where the studio starts.",
     )
-    p.add_argument(
-        "input",
-        nargs="?",
-        help="model file, a saved project name, or a project.yaml; omit for an empty studio "
-        "(drag models onto the page)",
-    )
-    p.add_argument("--list", action="store_true", help="list saved projects and exit")
-    p.add_argument("--port", type=int)
+    p.add_argument("input", nargs="?", help="a model file, a saved project's name, or a project.yaml")
+    p.add_argument("--list", action="store_true", help="list saved projects and stop")
+    p.add_argument("--port", type=int, help="port to serve on (default 8766, or the next free one)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     for add in (_add_import_args, _add_voxelise_args, _add_assign_args):
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_studio)
 
-    p = sub.add_parser("art", help="text in any font and/or a picture → a flat wall or floor design")
+    p = _command(sub, "art", "text in any font and/or a picture → a flat wall, floor or ceiling design")
     p.add_argument("text", nargs="?", help="the words (use \\n or a quoted newline for several lines)")
     _add_art_args(p)
     for add in (_add_assign_args, _add_export_args, _add_render_args):
@@ -897,7 +1220,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(p)
     p.set_defaults(func=cmd_art)
 
-    p = sub.add_parser("fonts", help="list / install / preview fonts for `schemgen art`")
+    p = _command(sub, "fonts", "list / preview / install fonts for text designs")
     p.add_argument("action", choices=["list", "install", "preview"])
     p.add_argument("names", nargs="*", help="install: Google Fonts family names; preview: only these fonts")
     p.add_argument(
@@ -909,22 +1232,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", action="append", help="preview: PNG path (default out/fonts.png)")
     p.set_defaults(func=cmd_fonts)
 
-    p = sub.add_parser("art-studio", help="live design editor in the browser for `schemgen art`")
-    p.add_argument("text", nargs="?", help="the words, or a saved design name; omit to list saved designs")
-    p.add_argument("--port", type=int)
+    p = _command(sub, "art-studio", "the live editor in your browser for text and picture designs")
+    p.add_argument("text", nargs="?", help="the words to start with, or a saved design's name")
+    p.add_argument("--list", action="store_true", help="list saved designs and stop")
+    p.add_argument("--port", type=int, help="port to serve on (default 8766, or the next free one)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     _add_art_args(p)
     _add_assign_args(p)
     _add_common(p)
     p.set_defaults(func=cmd_art_studio)
 
-    p = sub.add_parser("config", help="user settings file: init | show | path")
+    p = _command(
+        sub,
+        "config",
+        "your settings file: init | show | path",
+        "`init` writes ~/.schemgen/config.yaml with commented examples (default size, palette, your "
+        "Minecraft schematics folder…), `show` prints the settings in effect, `path` prints where "
+        "the file is.",
+    )
     p.add_argument("action", choices=["init", "show", "path"])
-    p.add_argument("--config", metavar="FILE")
-    p.add_argument("--force", action="store_true")
+    p.add_argument("--config", metavar="FILE", help="show: also layer this project file on top")
+    p.add_argument("--force", action="store_true", help="init: overwrite an existing settings file")
     p.set_defaults(func=cmd_config)
 
-    p = sub.add_parser("atlas", help="build an atlas from a client jar / resource pack, or add blocks to one")
+    p = _command(sub, "atlas", "block textures from a client jar / resource pack: build | add")
     p.add_argument("action", choices=["build", "add"])
     p.add_argument("--atlas", help="add: the atlas to extend (default vanilla); --out defaults to that file")
     p.add_argument("--extra", metavar="FILE", help="extra (non-cube) blocks list (default: the bundled one)")
@@ -942,12 +1273,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", metavar="FILE", help="output <name>.atlas.json (sheet PNG written next to it)")
     p.set_defaults(func=cmd_atlas)
 
-    p = sub.add_parser(
-        "view", help="write a self-contained three.js HTML viewer for a block grid / schematic"
+    p = _command(sub, "view", "write a self-contained 3D viewer page for a build or schematic")
+    p.add_argument("blocks", help="a schematic or block grid .npz")
+    p.add_argument(
+        "-o", "--output", action="append", metavar="HTML", help="where to write it (default viewer.html)"
     )
-    p.add_argument("blocks")
-    p.add_argument("-o", "--output", action="append")
-    p.add_argument("--atlas")
+    p.add_argument("--atlas", help="block textures to draw with (default vanilla)")
     _add_common(p)
     p.set_defaults(func=cmd_view)
     return parser
@@ -957,12 +1288,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _setup_logging(args)
+    if args.command is None:  # plain `schemgen`: the app
+        args.func = cmd_app
     try:
         return int(args.func(args))
     except NotImplementedError as exc:
         print(f"not yet: {exc}", file=sys.stderr)
         return 3
-    except (ValueError, FileNotFoundError) as exc:
+    except KeyboardInterrupt:
+        return 130
+    except (ValueError, FileNotFoundError, FileExistsError) as exc:
         if getattr(args, "verbose", 0):
             raise
         print(f"error: {exc}", file=sys.stderr)

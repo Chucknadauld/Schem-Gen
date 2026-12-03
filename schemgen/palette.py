@@ -89,7 +89,16 @@ def _load_definition(spec: str | Path, search_dirs: list[Path]) -> dict[str, Any
                 data = {"name": c.stem, "include": data}
             data.setdefault("name", c.stem)
             return dict(data)
-    raise FileNotFoundError(f"palette {s!r} not found; presets: {', '.join(list_presets())}")
+    import difflib
+
+    yours = sorted(
+        {f.stem for d in search_dirs if d.is_dir() for f in d.glob("*.json")} - set(list_presets())
+    )
+    known = list_presets() + yours
+    close = difflib.get_close_matches(Path(s).stem, known, n=3, cutoff=0.5)
+    hint = f" Did you mean {' or '.join(repr(c) for c in close)}?" if close else ""
+    mine = f"; yours: {', '.join(yours)}" if yours else ""
+    raise FileNotFoundError(f"palette {s!r} not found.{hint} Built in: {', '.join(list_presets())}{mine}")
 
 
 def expand_patterns(patterns: list[str], universe: list[str], warnings: list[str]) -> list[str]:
@@ -170,7 +179,10 @@ def resolve_palette(
     universe = atlas.names
     if isinstance(spec, Palette):
         definition: dict[str, Any] = {
-            "name": spec.name, "include": spec.blocks, "bias": spec.bias, "stock": spec.stock
+            "name": spec.name,
+            "include": spec.blocks,
+            "bias": spec.bias,
+            "stock": spec.stock,
         }
     elif isinstance(spec, dict):
         definition = dict(spec)

@@ -15,9 +15,9 @@ one record per *visible* block face and the page draws it the way Minecraft's re
 - pillar blocks (logs, hay, froglights…) use their axis: `*_horizontal` atlas entries are
   `axis=z`, `axis=x` swaps the end faces to east/west, and side grain is rotated accordingly.
 
-`face_payload()` builds the arrays (base64) and `MESH_JS` is the shared page code that turns
-them into three.js meshes. Textures, pillar axes, culling and AO come from `render`, so the PNG
-previews and the 3D view always agree.
+`face_payload()` builds the arrays (base64); `app/static/view3d.js` is the page code that turns
+them into three.js meshes (the studios load it as a file, `viewer.html` embeds it). Textures,
+pillar axes, culling and AO come from `render`, so the PNG previews and the 3D view always agree.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def _translucent_textures(atlas: Atlas) -> frozenset[str]:
 
 
 def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
-    """Visible faces of `bg` as base64 arrays for `MESH_JS` (see module docstring).
+    """Visible faces of `bg` as base64 arrays for the page's `buildMeshes` (see module docstring).
 
     Arrays (F faces, little-endian): `pos` u16×3 local block coords, `dir` u8 (FACE_NAMES index),
     `ao` u8 (four 2-bit occluder counts, corner k in bits 2k..2k+1), `rot` u8 quarter turns,
@@ -128,74 +128,3 @@ def face_payload(bg: BlockGrid, atlas: Atlas | None) -> dict[str, Any]:
     for key, arr in arrays.items():
         out[key] = base64.b64encode(np.ascontiguousarray(arr[order]).tobytes()).decode()
     return out
-
-
-# Shared page code: needs `THREE` in scope. buildMeshes(d, sheetTexture) → {opaque, blended,
-# layerCounts(y) → [opaqueFaces, blendedFaces]}; setTextured(bool) toggles texture vs flat colour.
-MESH_JS = r"""
-const MC_SHADE = [1.0, 0.5, 0.8, 0.6, 0.8, 0.6];            // up, down, north, east, south, west
-const FACE_FRAME = [                                         // [origin, u (texture right), v (texture down)]
-  [[0,1,0],[1,0,0],[0,0,1]], [[0,0,1],[1,0,0],[0,0,-1]], [[1,1,0],[-1,0,0],[0,-1,0]],
-  [[1,1,1],[0,0,-1],[0,-1,0]], [[0,1,1],[1,0,0],[0,-1,0]], [[0,1,0],[0,0,1],[0,-1,0]]];
-const CORNERS = [[0,0],[1,0],[1,1],[0,1]];                   // TL, TR, BR, BL
-const mcVert = `attribute float shade; attribute vec3 flatCol; varying vec2 vUv; varying float vShade; varying vec3 vFlat;
-void main(){ vUv = uv; vShade = shade; vFlat = flatCol; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const mcFrag = `uniform sampler2D map; uniform float textured; uniform float cutout; varying vec2 vUv; varying float vShade; varying vec3 vFlat;
-void main(){ vec4 t = textured > 0.5 ? texture2D(map, vUv) : vec4(vFlat, 1.0);
-  if (t.a < cutout) discard;
-  gl_FragColor = vec4(t.rgb * vShade, t.a); }`;   // sRGB texel × shade, written as-is: what the game does
-function mcMaterial(tex, blended){
-  return new THREE.ShaderMaterial({ vertexShader: mcVert, fragmentShader: mcFrag, transparent: blended,
-    depthWrite: !blended, uniforms: { map: {value: tex}, textured: {value: 1}, cutout: {value: blended ? 0.004 : 0.5} } });
-}
-function loadSheet(url){
-  const tex = new THREE.TextureLoader().load(url);
-  tex.flipY = false; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapLinearFilter;
-  tex.generateMipmaps = true; tex.colorSpace = THREE.NoColorSpace;
-  return tex;
-}
-function buildMeshes(d, tex){
-  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  const n = d.count, A = d.atlasSize * 3;
-  const pos = new Uint16Array(b64(d.pos).buffer), dir = b64(d.dir), ao = b64(d.ao), rot = b64(d.rot);
-  const tile = b64(d.tile), rgb = b64(d.rgb), trans = b64(d.trans);
-  const groups = [[], []];
-  for (let i = 0; i < n; i++) groups[trans[i] ? 1 : 0].push(i);
-  const meshes = groups.map((ids, g) => {
-    const m = ids.length, P = new Float32Array(m*12), U = new Float32Array(m*8), S = new Float32Array(m*4), C = new Float32Array(m*12);
-    const I = new Uint32Array(m*6), ys = new Int32Array(m);
-    for (let j = 0; j < m; j++) {
-      const i = ids[j], f = dir[i], [o, u, v] = FACE_FRAME[f], x = pos[3*i], y = pos[3*i+1], z = pos[3*i+2];
-      ys[j] = y;
-      const notex = tile[2*i] === 255, u0 = (3*tile[2*i]+1)/A, v0 = (3*tile[2*i+1]+1)/A, w = 1/A, r = rot[i] & 3;
-      const occ = [];
-      for (let c = 0; c < 4; c++) {
-        const [a, b] = CORNERS[c], k = 4*j + c;
-        P[3*k] = x + o[0] + a*u[0] + b*v[0]; P[3*k+1] = y + o[1] + a*u[1] + b*v[1]; P[3*k+2] = z + o[2] + a*u[2] + b*v[2];
-        const [ta, tb] = CORNERS[(c + r) % 4];                 // rotate the texture by quarter turns
-        U[2*k] = notex ? 0 : u0 + ta*w; U[2*k+1] = notex ? 0 : v0 + tb*w;
-        const cnt = (ao[i] >> (2*c)) & 3; occ.push(cnt);
-        S[k] = MC_SHADE[f] * (1 - 0.2*cnt);
-        C[3*k] = rgb[3*i]/255; C[3*k+1] = rgb[3*i+1]/255; C[3*k+2] = rgb[3*i+2]/255;
-      }
-      const q = 4*j;   // split along the diagonal with less AO difference (vanilla's anisotropy fix)
-      const tri = (occ[0] + occ[2] > occ[1] + occ[3]) ? [q+1,q+2,q+3, q+1,q+3,q] : [q,q+1,q+2, q,q+2,q+3];
-      // corners run TL,TR,BR,BL seen from outside = clockwise; reverse for three.js front faces
-      I.set([tri[0],tri[2],tri[1], tri[3],tri[5],tri[4]], 6*j);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(U, 2));
-    geo.setAttribute('shade', new THREE.BufferAttribute(S, 1)); geo.setAttribute('flatCol', new THREE.BufferAttribute(C, 3));
-    geo.setIndex(new THREE.BufferAttribute(I, 1)); geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, mcMaterial(tex, g === 1)); mesh.renderOrder = g; mesh.ys = ys;
-    return mesh;
-  });
-  const below = (ys, y) => { let lo = 0, hi = ys.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (ys[mid] < y) lo = mid + 1; else hi = mid; } return lo; };
-  return { opaque: meshes[0], blended: meshes[1],
-    setLayer(y){ for (const m of meshes) m.geometry.setDrawRange(0, 6 * below(m.ys, y)); },
-    setTextured(on){ for (const m of meshes) m.material.uniforms.textured.value = on ? 1 : 0; },
-    dispose(){ for (const m of meshes) { m.geometry.dispose(); m.material.dispose(); } } };
-}
-const MC_SKY = 0x78a7ff;
-THREE.ColorManagement.enabled = false;   // colours are the game's sRGB values, used as-is
-"""

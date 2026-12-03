@@ -1,25 +1,25 @@
-"""`schemgen studio MODEL` — live tweaking in the browser.
+"""The model studio: live tweaking of a 3D model → blocks in the browser.
 
-A tiny stdlib HTTP server keeps one `StudioSession`: the mesh is loaded once, voxel grids are
-cached per (preprocess, voxelise) settings, and every change re-runs the cheap stages (colour
-modifiers → block assignment → report) in a worker thread. The page polls `/api/state`, fetches
-`/api/blocks` when the version changes, and rebuilds an instanced-cube view. `/api/export` runs
-the normal pipeline with the current settings and writes `project.yaml` into the run folder.
+One `StudioSession` per open model: the mesh is loaded once, voxel grids are cached per
+(preprocess, voxelise) settings, and every change re-runs the cheap stages (colour modifiers →
+block assignment → report) in a worker thread. The page (`schemgen/app/static/studio.*`, served
+by `schemgen.app`) polls `state()`, fetches the face payload when the version changes and redraws
+the 3D view. `export()` runs the normal pipeline with the current settings and writes
+`project.yaml` into the run folder. This module also owns saved projects (`~/.schemgen/projects`)
+and dropped models (`~/.schemgen/models`).
 """
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
+import shutil
 import threading
 import time
-import webbrowser
 from dataclasses import replace
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
-from typing import Any, cast
-from urllib.parse import parse_qs, urlparse
+from typing import Any
 
 import numpy as np
 
@@ -267,32 +267,118 @@ def project_model(cfg: Config, project: Path) -> Path:
     return p
 
 
-def list_projects(kind: str = "model") -> list[dict[str, Any]]:
-    """Saved projects of one kind: `model` (3D models) or `art` (flat designs)."""
+def list_projects(kind: str | None = "model") -> list[dict[str, Any]]:
+    """Saved projects of one kind, `model` (3D models) or `art` (flat designs); `None` = both,
+    newest first."""
     import yaml
 
-    out = []
+    out: list[dict[str, Any]] = []
     d = projects_dir()
     for f in sorted(d.glob("*.yaml")) if d.exists() else []:
         try:
             data = yaml.safe_load(f.read_text()) or {}
         except Exception:  # noqa: BLE001 — a broken file still shows up, by name
             data = {}
-        is_art = "art" in data
-        if is_art != (kind == "art"):
+        this = "art" if isinstance(data, dict) and "art" in data else "model"
+        if kind is not None and this != kind:
             continue
+        data = data if isinstance(data, dict) else {}
         v = data.get("voxelise") or {}
         art = data.get("art") or {}
+        mtime = f.stat().st_mtime
+        thumb = project_picture(f.stem)
         out.append(
             {
                 "name": f.stem,
+                "kind": this,
                 "model": str(data.get("input") or (art.get("text") or art.get("image") or "?")),
-                "size": v.get("size"),
-                "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(f.stat().st_mtime)),
+                "size": art.get("height") if this == "art" else v.get("size"),
+                "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)),
+                "mtime": mtime,
+                "thumb": int(thumb.stat().st_mtime) if thumb is not None else None,
                 "path": str(f),
             }
         )
+    if kind is None:
+        out.sort(key=lambda p: float(p["mtime"]), reverse=True)
     return out
+
+
+def project_kind(path: str | Path) -> str:
+    """`art` for a flat design, `model` for a 3D model project."""
+    import yaml
+
+    try:
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    except Exception:  # noqa: BLE001
+        return "model"
+    return "art" if isinstance(data, dict) and "art" in data else "model"
+
+
+def thumb_path(name: str) -> Path:
+    """The picture shown for a saved project on the home screen (written when it is saved)."""
+    return projects_dir() / f"{_safe_name(name)}.jpg" if name.strip() else projects_dir() / ".none"
+
+
+def project_picture(name: str) -> Path | None:
+    """The picture for a saved project: its thumbnail, else a preview from an export of the same
+    name in this folder's `out/` (projects saved before thumbnails existed)."""
+    if not name.strip():
+        return None
+    candidates = [thumb_path(name)] + [
+        Path("out") / _safe_name(name) / "png" / f"{v}.png" for v in ("iso", "design")
+    ]
+    return next((p for p in candidates if p.is_file()), None)
+
+
+def save_thumb(name: str, data_url: str | None) -> None:
+    """Store a `data:image/jpeg;base64,…` snapshot of the 3D view next to the project."""
+    if not data_url or "," not in data_url:
+        return
+    try:
+        raw = base64.b64decode(data_url.split(",", 1)[1])
+    except ValueError:
+        return
+    if raw[:2] == b"\xff\xd8" and len(raw) < 4_000_000:  # a JPEG of sane size, nothing else
+        projects_dir().mkdir(parents=True, exist_ok=True)
+        thumb_path(name).write_bytes(raw)
+
+
+def _saved(name: str) -> Path:
+    path = projects_dir() / f"{_safe_name(name)}.yaml"
+    if not path.is_file():
+        raise FileNotFoundError(f"There is no saved project called {name!r}.")
+    return path
+
+
+def delete_project(name: str) -> None:
+    """Remove a saved project (its model file and anything exported from it stay)."""
+    _saved(name).unlink()
+    thumb_path(name).unlink(missing_ok=True)
+
+
+def rename_project(name: str, new: str) -> Path:
+    src = _saved(name)
+    dest = projects_dir() / f"{_safe_name(new)}.yaml"
+    if dest == src:
+        return src
+    if dest.exists():
+        raise FileExistsError(f"A project called {dest.stem!r} already exists.")
+    src.rename(dest)
+    if thumb_path(name).is_file():
+        thumb_path(name).rename(thumb_path(dest.stem))
+    return dest
+
+
+def duplicate_project(name: str) -> Path:
+    src = _saved(name)
+    n = 2
+    while (dest := projects_dir() / f"{src.stem} copy{'' if n == 2 else f' {n - 1}'}.yaml").exists():
+        n += 1
+    shutil.copy2(src, dest)
+    if thumb_path(name).is_file():
+        shutil.copy2(thumb_path(name), thumb_path(dest.stem))
+    return dest
 
 
 class StudioSession:
@@ -301,7 +387,6 @@ class StudioSession:
         `studio.hollow` apply (a project keeps exactly the settings it was saved with)."""
         self.mesh: Mesh | None = None
         self.model: Path | None = None
-        self.launcher: Any = None  # () -> url of a new, empty studio (the "new tab" button)
         self.vox_grid: VoxelGrid | None = None
         self.project: str | None = None  # saved-project name this session was opened from / saved as
         self._open_request: tuple[Path, Config, str | None] | None = None
@@ -322,6 +407,7 @@ class StudioSession:
         self.timings: dict[str, float] = {}
         self.exports: list[str] = []
         self.warnings: list[str] = []
+        self.stock: dict[str, int] = {}  # owned count per item when the palette carries stock
         self.scan: dict[str, Any] = dict(NO_SCAN)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
@@ -362,11 +448,13 @@ class StudioSession:
             }
 
     # -- saved projects ----------------------------------------------------------------
-    def save_project(self, name: str) -> Path:
+    def save_project(self, name: str, thumb: str | None = None) -> Path:
+        """Save the model and every setting as `~/.schemgen/projects/NAME.yaml`. `thumb` is the
+        page's snapshot of the 3D view (a JPEG data URL), shown on the home screen."""
         import yaml
 
         if self.model is None:
-            raise ValueError("drop a model in first")
+            raise ValueError("Open a model first.")
         name = _safe_name(name)
         d = projects_dir()
         d.mkdir(parents=True, exist_ok=True)
@@ -375,6 +463,7 @@ class StudioSession:
         shown = f'"{name}"' if " " in name else name
         header = f"# Schem Gen studio project '{name}' — reopen with: schemgen studio {shown}\n"
         path.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+        save_thumb(name, thumb)
         self.project = name
         return path
 
@@ -543,7 +632,8 @@ class StudioSession:
         bg = stage_block_modifiers(bg, cfg, self.atlas, palette)
         self.timings["match"] = time.perf_counter() - t0
         self.blocks = bg
-        self.warnings = [w for w in bg.warnings if w.startswith("stock:")]
+        self.warnings = list(dict.fromkeys(palette.warnings + bg.warnings))
+        self.stock = dict(palette.stock)
         assert self.model is not None
         self.report = build_report(bg, self.model.stem)
         self.payload = face_payload(bg, self.atlas)
@@ -558,28 +648,31 @@ class StudioSession:
         self.message = "ok"
 
     # -- views -----------------------------------------------------------------------------
-    def state(self) -> dict[str, Any]:
-        rows = []
-        if self.report is not None:
-            rows = [
-                {
-                    "id": r.name,
-                    "name": r.name.removeprefix("minecraft:"),
-                    "count": r.count,
-                    "text": format_count(r.count, r.name),
-                }
-                for r in self.report.rows[:40]
-            ]
+    def summary(self) -> dict[str, Any]:
+        """One line about this studio for the home screen."""
+        name = self.project or (self.model.stem if self.model else "New model")
         return {
+            "title": name,
+            "subtitle": self.model.name if self.model else "waiting for a model",
+            "project": self.project,
+            "busy": self.is_busy(),
+            "dims": [int(d) for d in self.blocks.dims] if self.blocks is not None else None,
+            "total": self.report.total_blocks if self.report else 0,
+        }
+
+    def is_busy(self) -> bool:
+        """Working, or about to: a change that is queued counts, so the page never sees a gap."""
+        return self.busy or self.pending is not None or self._open_request is not None
+
+    def state(self, known_version: int | None = None) -> dict[str, Any]:
+        """What the page polls. The heavy parts (settings, starting values, the materials list)
+        are left out when the page already has this `version`."""
+        out: dict[str, Any] = {
             "model": self.model.name if self.model else "",
             "model_path": str(self.model) if self.model else None,
-            "warnings": self.warnings,
             "project": self.project,
-            "saved": list_projects(),
             "triangles": self.mesh.triangle_count if self.mesh else 0,
-            "settings": self.settings,
-            "defaults": self.defaults,
-            "busy": self.busy,
+            "busy": self.is_busy(),
             "message": self.message,
             "error": self.error,
             "version": self.version,
@@ -587,13 +680,45 @@ class StudioSession:
             "dims": [int(d) for d in self.blocks.dims] if self.blocks is not None else None,
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
-            "report": rows,
-            "presets": list_presets() + self._user_palettes(),
-            "atlas": self.atlas_catalogue(),
-            "yaml": self.config().dump_yaml(),
+            "warnings": self.warnings,
             "exports": self.exports,
             "scan": self.scan,
             "install_dir": str(self.install_dir()),
+            "install_default": bool(self.base.export.install),
+            "out_dir": str(Path("out").resolve()),
+        }
+        if known_version != self.version:
+            from ..stock import stock_item
+
+            rows = []
+            for r in self.report.rows if self.report is not None else []:
+                owned = self.stock.get(stock_item(r.name))
+                rows.append(
+                    {
+                        "id": r.name,
+                        "name": r.name.removeprefix("minecraft:"),
+                        "count": r.count,
+                        "text": format_count(r.count, r.name),
+                        **({"owned": int(owned)} if owned is not None else {}),
+                    }
+                )
+            out.update(settings=self.settings, defaults=self.defaults, report=rows, stock=bool(self.stock))
+        return out
+
+    def blocks_payload(self, design: bool = False) -> dict[str, Any] | None:
+        return self.payload
+
+    def catalogue(self) -> dict[str, Any]:
+        """Everything the page needs once: the atlas blocks and the palettes to choose from."""
+        user = self._user_palettes()
+        presets = list_presets()
+        return {
+            "atlas": self.atlas_catalogue(),
+            "atlas_size": int(self.atlas.atlas_size),
+            "palettes": [
+                {"name": n, "yours": n in user, "stock": _has_stock(n, self.base)}
+                for n in sorted(set(user)) + [n for n in presets if n not in user]
+            ],
         }
 
     def install_dir(self) -> Path:
@@ -641,18 +766,24 @@ class StudioSession:
         return pal.save(directory)
 
     def export(
-        self, name: str, formats: list[str], install: bool, out_dir: str | None = None
+        self,
+        name: str,
+        formats: list[str],
+        install: bool,
+        out_dir: str | None = None,
+        thumb: str | None = None,
     ) -> dict[str, Any]:
+        """The full run: schematic(s), previews, viewer, materials list and `project.yaml` in
+        `out/NAME/`; also saved under NAME so it shows up on the home screen."""
         from ..pipeline import run, summarize
 
         if self.model is None:
-            raise ValueError("drop a model in first")
+            raise ValueError("Open a model first.")
+        name = _safe_name(name or self.project or self.model.stem)
         cfg = self.config()
         cfg.input = str(self.model)
         folder = Path(out_dir) if out_dir else Path("out")
-        cfg.export.outputs = [
-            str(folder / name / f"{name}.{fmt.lstrip('.')}") for fmt in (formats or ["litematic"])
-        ]
+        cfg.export.outputs = [str(folder / name / f"{name}.{ext}") for ext in export_extensions(formats)]
         cfg.export.install = bool(install)
         cfg.render.views = ["all"]
         cfg.render.viewer = True
@@ -662,17 +793,51 @@ class StudioSession:
         run_folder = result.outputs[0].parent
         project = run_folder / "project.yaml"
         project.write_text(cfg.dump_yaml())
-        self.exports.append(str(run_folder))
-        saved = self.save_project(name)  # every export also shows up in the Saved list
-        return {
-            "folder": str(run_folder),
-            "outputs": [str(p) for p in result.outputs],
-            "project": str(project),
-            "saved": saved.stem,
-            "installed": [str(p) for p in result.installed],
-            "install_warnings": [w for w in result.warnings if w.startswith("install:")],
-            "summary": summarize(result),
-        }
+        self.exports.append(str(run_folder.resolve()))
+        saved = self.save_project(name, thumb)  # every export also shows up in the saved projects
+        return export_summary(result, run_folder, project, saved.stem, summarize(result))
+
+
+EXPORT_EXTENSIONS = ("litematic", "schem", "nbt", "mcfunction", "zip", "schematic", "glb", "json")
+
+
+def export_extensions(formats: list[str]) -> list[str]:
+    """Clean list of file extensions the studios may export (`litematic` when nothing is picked)."""
+    picked = [f.lower().lstrip(".") for f in formats]
+    unknown = [f for f in picked if f not in EXPORT_EXTENSIONS]
+    if unknown:
+        raise ValueError(f"unknown export format: {', '.join(unknown)}")
+    return list(dict.fromkeys(picked)) or ["litematic"]
+
+
+def export_summary(
+    result: Any, run_folder: Path, project: Path, saved: str | None, text: str
+) -> dict[str, Any]:
+    """What an export wrote, for the page's "done" screen (absolute paths, so it can reveal them)."""
+    folder = run_folder.resolve()
+    renders = [str(Path(p).resolve()) for p in result.renders]
+    iso = next((r for r in renders if Path(r).stem in ("iso", "design")), renders[0] if renders else None)
+    return {
+        "folder": str(run_folder),
+        "folder_abs": str(folder),
+        "outputs": [str(p) for p in result.outputs],
+        "files": [
+            {"path": str(Path(p).resolve()), "name": Path(p).name, "size": Path(p).stat().st_size}
+            for p in result.outputs
+            if Path(p).exists()
+        ],  # fmt: skip
+        "project": str(project),
+        "saved": saved,
+        "viewer": str(Path(result.viewer).resolve()) if result.viewer else None,
+        "report": str(Path(result.report_path).resolve()) if result.report_path else None,
+        "preview": iso,
+        "previews": str(folder / "png") if renders else None,
+        "installed": [str(p) for p in result.installed],
+        "install_warnings": [w for w in result.warnings if w.startswith("install:")],
+        "warnings": [w for w in result.warnings if not w.startswith("install:")],
+        "total": result.report.total_blocks if result.report else 0,
+        "summary": text,
+    }
 
 
 # -- dropped models ----------------------------------------------------------------------------------------
@@ -752,133 +917,7 @@ def finish_upload(token: str) -> Path:
     return dest / main.relative_to(src)
 
 
-# -- HTTP ---------------------------------------------------------------------------------------------------
-def _page_html() -> str:
-    from ..preview3d import MESH_JS
-    from ..threejs import IMPORTMAP_MARKER, importmap_tag, watchdog
-
-    page = resources.files("schemgen.studio").joinpath("page.html").read_text(encoding="utf-8")
-    page = page.replace(IMPORTMAP_MARKER, importmap_tag()).replace("<!--THREE_WATCHDOG-->", watchdog("msg"))
-    return page.replace("/*MESH_JS*/", MESH_JS)
-
-
-class StudioHandler(BaseHTTPRequestHandler):
-    session: StudioSession  # set by make_server
-
-    def log_message(self, fmt: str, *args: Any) -> None:  # quiet
-        pass
-
-    def _send(self, status: int, body: bytes, ctype: str = "application/json") -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _json(self, obj: Any, status: int = 200) -> None:
-        self._send(status, json.dumps(obj).encode())
-
-    def do_GET(self) -> None:  # noqa: N802
-        url = urlparse(self.path)
-        s = self.session
-        try:
-            if url.path in ("/", "/index.html"):
-                self._send(200, _page_html().encode("utf-8"), "text/html; charset=utf-8")
-            elif url.path == "/api/state":
-                self._json(s.state())
-            elif url.path == "/api/blocks":
-                self._json(s.payload or {"count": 0, "dims": [0, 0, 0], "atlasSize": 1})
-            elif url.path == "/api/sheet.png":
-                if s.atlas.sheet_path is None:
-                    self._send(404, b"no sheet", "text/plain")
-                else:
-                    self._send(200, s.atlas.sheet_path.read_bytes(), "image/png")
-            elif url.path == "/api/palette/load":
-                name = parse_qs(url.query).get("name", [""])[0]
-                self._json(s.load_palette(name))
-            else:
-                self._send(404, b"not found", "text/plain")
-        except Exception as exc:  # noqa: BLE001
-            self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
-
-    def do_POST(self) -> None:  # noqa: N802
-        from urllib.parse import unquote
-
-        url = urlparse(self.path)
-        s = self.session
-        length = int(self.headers.get("Content-Length") or 0)
-        if url.path == "/api/upload":  # raw bytes of one dropped file
-            try:
-                q = parse_qs(url.query)
-                store_upload(q["token"][0], unquote(q["name"][0]), self.rfile, length)
-                self._json({"ok": True})
-            except Exception as exc:  # noqa: BLE001
-                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
-            return
-        body = json.loads(self.rfile.read(length) or b"{}")
-        try:
-            if url.path == "/api/upload/done":
-                model = finish_upload(str(body.get("token") or ""))
-                s.open_model(model)
-                self._json({"ok": True, "model": str(model)})
-            elif url.path == "/api/new":
-                if s.launcher is None:
-                    raise RuntimeError("this studio cannot open new tabs")
-                self._json({"ok": True, "url": s.launcher()})
-            elif url.path == "/api/settings":
-                s.update(body)
-                self._json({"ok": True})
-            elif url.path == "/api/scan":
-                s.start_scan(int(body.get("target") or s.latest["size"]), int(body.get("span") or 8))
-                self._json({"ok": True})
-            elif url.path == "/api/project/save":
-                p = s.save_project(str(body.get("name") or ""))
-                self._json({"ok": True, "path": str(p), "name": p.stem})
-            elif url.path == "/api/project/open":
-                s.open_project(str(body.get("name") or ""))
-                self._json({"ok": True})
-            elif url.path == "/api/palette/save":
-                p = s.save_palette(
-                    str(body["name"]), list(body.get("blocks") or []), dict(body.get("bias") or {})
-                )
-                self._json({"ok": True, "path": str(p)})
-            elif url.path == "/api/export":
-                self._json(
-                    s.export(
-                        str(body.get("name") or (s.model.stem if s.model else "build")),
-                        list(body.get("formats") or ["litematic"]),
-                        bool(body.get("install")),
-                        body.get("out_dir"),
-                    )
-                )
-            else:
-                self._send(404, b"not found", "text/plain")
-        except Exception as exc:  # noqa: BLE001
-            self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
-
-
-def make_server(session: StudioSession, port: int = 8766, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    handler = type("BoundStudioHandler", (StudioHandler,), {"session": session})
-    return ThreadingHTTPServer((host, port), handler)
-
-
-def _bind(
-    session: Any, explicit: int | None, default: int, tries: int = 50, factory: Any = None
-) -> ThreadingHTTPServer:
-    """An explicit `--port` must be free; the configured default moves up to the next free port,
-    so several studios can run side by side (one per model or per variant)."""
-    factory = factory or make_server
-    if explicit is not None:
-        return cast(ThreadingHTTPServer, factory(session, explicit))
-    for port in range(default, default + tries):
-        try:
-            return cast(ThreadingHTTPServer, factory(session, port))
-        except OSError:
-            continue
-    return cast(ThreadingHTTPServer, factory(session, 0))  # any free port
-
-
+# -- running ------------------------------------------------------------------------------------------
 def serve(
     model: str | Path | None,
     base: Config,
@@ -887,37 +926,19 @@ def serve(
     project: str | None = None,
     fresh: bool = True,
 ) -> None:
-    """Run the studio (empty when `model` is None: drop models onto the page). The page's
-    "new tab" button starts another empty studio on the next free port in this same process,
-    like running `schemgen studio` again; Ctrl-C stops them all."""
-    from ..userconfig import load_layered
+    """Start the app with this model's studio open, or on the home screen when `model` is None
+    (drop a model there, or pick a saved project). Ctrl-C stops it."""
+    from ..app import App
+    from ..app import serve as serve_app
 
-    servers: list[ThreadingHTTPServer] = []
-
-    def start(
-        m: str | Path | None, cfg: Config, explicit: int | None, new: bool = True
-    ) -> tuple[StudioSession, str]:
-        session = StudioSession(m, cfg, fresh=new)
-        session.launcher = launch
-        server = _bind(session, explicit, cfg.studio.port)
-        servers.append(server)
-        return session, f"http://127.0.0.1:{server.server_address[1]}/"
-
-    def launch() -> str:
-        _session, url = start(None, load_layered(), None)
-        threading.Thread(target=servers[-1].serve_forever, daemon=True).start()
-        print(f"schemgen studio (new tab): {url}")
-        return url
-
-    session, url = start(model, base, port, fresh)
-    session.project = project
-    print(f"schemgen studio: {url}  (Ctrl-C to stop)")
-    if open_browser if open_browser is not None else base.studio.open_browser:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
-    try:
-        servers[0].serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        for srv in servers:
-            srv.server_close()
+    app = App()
+    start = "/"
+    if model is not None:
+        start = app.path(app.new_model(model, base, project=project, fresh=fresh))
+    serve_app(
+        app,
+        start,
+        port=port,
+        default_port=base.studio.port,
+        open_browser=open_browser if open_browser is not None else base.studio.open_browser,
+    )

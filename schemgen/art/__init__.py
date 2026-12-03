@@ -177,5 +177,6 @@ def run(cfg: Config, progress: bool = True) -> Any:
         result.report = build_report(bg, run_paths(cfg)[1])
     folder = run_paths(cfg)[0]
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "project.yaml").write_text(cfg.dump_yaml())
+    result.project = folder / "project.yaml"
+    result.project.write_text(cfg.dump_yaml())
     return result

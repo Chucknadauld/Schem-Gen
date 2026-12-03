@@ -1,12 +1,16 @@
-"""Bundled three.js for the studio and the viewer page.
+"""Bundled three.js for the app's pages and the exported viewer page.
 
-three.js 0.160.0 (MIT, see `vendor/LICENSE-three.txt`) ships inside the package and is embedded
-in each page as an import map of `data:` URLs, so the pages make no network request: they work
-offline, behind ad/content blockers, and as a `file://` page (where module files next to the HTML
-would be blocked by CORS).
+three.js 0.160.0 (MIT, see `vendor/LICENSE-three.txt`) ships inside the package, so no page makes
+a network request: they work offline and behind ad/content blockers.
 
-`IMPORTMAP_MARKER` in a page template is replaced by `importmap_tag()`; `WATCHDOG` is a classic
-script that shows a visible error if the 3D module never reports ready (`window.__sgReady = true`).
+`IMPORTMAP_MARKER` in a page template is replaced by an import map:
+- `importmap_static()` for pages served by `schemgen.app` (files under its `/static/`);
+- `importmap_tag()` for the single-file `viewer.html`, where three.js and the shared 3D view
+  module (`app/static/view3d.js`) are embedded as `data:` URLs so the file also works from
+  `file://` (module files next to the HTML would be blocked by CORS).
+
+`watchdog()` is a classic script that shows a visible error if the 3D module never reports ready
+(`window.__sgReady = true`).
 """
 
 from __future__ import annotations
@@ -19,20 +23,40 @@ THREE_VERSION = "0.160.0"
 IMPORTMAP_MARKER = "<!--THREE_IMPORTMAP-->"
 
 
-def _data_url(filename: str) -> str:
-    src = resources.files("schemgen").joinpath("vendor", filename).read_bytes()
+def _data_url(src: bytes) -> str:
     return "data:text/javascript;base64," + base64.b64encode(src).decode("ascii")
+
+
+def view3d_source() -> bytes:
+    """The shared 3D view module (`Viewport`, `buildMeshes`): the studios import it as a file,
+    the viewer page embeds it."""
+    return resources.files("schemgen").joinpath("app", "static", "view3d.js").read_bytes()
 
 
 @cache
 def importmap_tag() -> str:
-    """`<script type="importmap">` mapping `three` and `three/addons/controls/OrbitControls.js`."""
-    three = _data_url("three.module.min.js")
-    orbit = _data_url("OrbitControls.js")
+    """Self-contained `<script type="importmap">`: `three`, OrbitControls and `sg/view3d` as
+    `data:` URLs."""
+    vendor = resources.files("schemgen").joinpath("vendor")
+    three = _data_url(vendor.joinpath("three.module.min.js").read_bytes())
+    orbit = _data_url(vendor.joinpath("OrbitControls.js").read_bytes())
+    view = _data_url(view3d_source())
     return (
         '<script type="importmap">{"imports":{'
         f'"three":"{three}",'
-        f'"three/addons/controls/OrbitControls.js":"{orbit}"'
+        f'"three/addons/controls/OrbitControls.js":"{orbit}",'
+        f'"sg/view3d":"{view}"'
+        "}}</script>"
+    )
+
+
+def importmap_static(prefix: str = "/static") -> str:
+    """The import map for pages served by `schemgen.app`: three.js comes from the app's own
+    `/static/vendor/` files (nothing leaves this computer)."""
+    return (
+        '<script type="importmap">{"imports":{'
+        f'"three":"{prefix}/vendor/three.module.min.js",'
+        f'"three/addons/controls/OrbitControls.js":"{prefix}/vendor/OrbitControls.js"'
         "}}</script>"
     )
 

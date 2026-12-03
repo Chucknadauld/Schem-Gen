@@ -1,0 +1,295 @@
+// The model studio: a 3D model → blocks, tweaked live. The shared parts (top bar, 3D view,
+// undo, save, export, materials) are in shell.js; this file is the Shape, Colour and Blocks tabs.
+import { createStudio } from './shell.js';
+import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
+  uploadFiles, pickFiles, numberBox, helpDot, copyText } from './ui.js';
+
+const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
+let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
+let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
+let uploading = null, msgKey = null, msgNode = null, scanKey = '';
+
+let studio = null;
+await createStudio({
+  init: s => { studio = s; },
+  kind: 'model',
+  dropLabel: 'Drop to open this model here',
+  snaps: [['iso', '3D', 'Three-quarter view'], ['front', 'Front', 'From the south (+Z), level'], ['back', 'Back', 'From the north (−Z)'],
+    ['left', 'Left', 'From the west (−X)'], ['right', 'Right', 'From the east (+X)'], ['top', 'Top', 'Straight down, north up'], ['bottom', 'Bottom', 'Straight up from below']],
+  tabs: [
+    { id: 'shape', label: 'Shape', ic: 'cube', tip: 'Size, orientation, hollow or solid', build: buildShape },
+    { id: 'colour', label: 'Colour', ic: 'eye', tip: 'Adjust the model’s colours before they become blocks', build: buildColour },
+    { id: 'blocks', label: 'Blocks', ic: 'grid', tip: 'Which blocks may be used, and how they are chosen', build: buildBlocks },
+    { id: 'materials', label: 'Materials', ic: 'layers', tip: 'What you need to gather' },
+  ],
+  title: st => st.project || st.model || 'New model',
+  nameKey: st => st.model_path || '',
+  defaultName: st => (st.model || '').replace(/\.[^.]+$/, ''),
+  subtitle: st => (st.model ? `${st.model}${st.triangles ? ' · ' + fmtInt(st.triangles) + ' triangles' : ''}` : ''),
+  viewMessage,
+  beforeChange(patch, s) {   // turning "each side separately" on starts from the current dimensions
+    if (patch.unlink === true && s.state.dims && !(s.S.size_xyz || []).every(v => v >= 3)) return { ...patch, size_xyz: s.state.dims.map(Math.round) };
+    return patch;
+  },
+  onAdopt: readPalette,
+  onState,
+  onFiles: files => openModelFiles(files),
+  menuItems: () => [{ label: 'Open another model here…', ic: 'folder', run: async () => openModelFiles(await pickFiles()) }, '-'],
+  materialActions: r => [
+    button('Less', { kind: 'ghost', cls: 'sm', ic: 'minus', tip: 'Use less of this block', onclick: () => nudgeBias(r.id, -1) }),
+    button('More', { kind: 'ghost', cls: 'sm', ic: 'plus', tip: 'Use more of this block', onclick: () => nudgeBias(r.id, 1) }),
+    button('', { kind: 'ghost', cls: 'icon sm danger', ic: 'x', tip: 'Do not use this block (takes it out of the palette)', onclick: () => removeBlock(r.id) }),
+  ],
+  materialBadge: r => {
+    const steps = Math.round(-(bias[r.id] || 0) / BIAS_STEP);
+    return steps ? h('span', { class: 'badge ' + (steps > 0 ? 'accent' : 'warn'), tip: steps > 0 ? 'You asked for more of this block' : 'You asked for less of this block' }, steps > 0 ? `more ${steps}` : `less ${-steps}`) : null;
+  },
+});
+window.__sgReady = true;
+
+// ---- the 3D view's message when there is nothing to show --------------------------------------
+function viewMessage(st) {
+  const key = uploading ? 'up:' + uploading : !st.model_path ? 'empty' : (st.error && !st.dims) ? 'err:' + st.error : null;
+  if (key === msgKey) return msgNode;
+  msgKey = key;
+  if (!key) msgNode = null;
+  else if (uploading) msgNode = h('div', null, h('div', { class: 'row', style: { justifyContent: 'center' } }, h('span', { class: 'spinner' }), h('h2', { style: { margin: 0 } }, uploading)));
+  else if (key === 'empty') msgNode = h('div', null, h('h2', null, 'Drop a 3D model here'),
+    h('p', { class: 'muted' }, '.glb · .gltf · .obj (with its .mtl and textures) · .stl · .vox · .png — or a folder or .zip of them'),
+    h('p', { style: { marginTop: '14px' } }, button('Choose files…', { kind: 'primary', onclick: async () => openModelFiles(await pickFiles()) })));
+  else msgNode = h('div', null, h('h2', null, 'That model could not be opened'), h('p', { class: 'muted' }, st.error),
+    h('p', { style: { marginTop: '14px' } }, button('Choose another…', { onclick: async () => openModelFiles(await pickFiles()) })));
+  return msgNode;
+}
+async function openModelFiles(files) {
+  if (!files || !files.length) return;
+  try {
+    await uploadFiles(files, 'api/', text => { uploading = text; studio.drawStatus(); });
+    toast('Model opened. Your colour and block settings were kept; rotation starts fresh.', { kind: 'ok' });
+  } catch (e) { fail(e); }
+  uploading = null; studio.drawStatus();
+}
+
+// ---- Shape ------------------------------------------------------------------------------------
+function buildShape(pane, s) {
+  const f = s.form;
+  dimsNote = h('div', { class: 'sub' });
+  scanMsg = h('span', { class: 'note tight' }); scanBox = h('div');
+  scanBtn = button('Find the best size near this', { cls: 'sm', tip: 'Tries the sizes close to yours and ranks them by how cleanly the blocks cover the surface (the top of the model counts extra, since that is usually a face).',
+    onclick: () => api('api/scan', { target: s.S.size, span: 8 }).catch(fail) });
+  const turn = (axis, i) => {
+    const step = d => { const r = [...s.S.rotate]; let v = ((r[i] + d + 180) % 360 + 360) % 360 - 180; if (v === -180) v = 180; r[i] = v; s.change({ rotate: r }); f.sync(); };
+    return f.slider({ key: 'rotate', index: i, label: `Turn ${axis}`, min: -180, max: 180, step: 1, unit: '°', live: false, cls: 'narrow',
+      before: h('button', { class: 'btn sm', type: 'button', tip: 'Quarter turn back', onclick: () => step(-90) }, '−90'),
+      after: h('button', { class: 'btn sm', type: 'button', tip: 'Quarter turn', onclick: () => step(90) }, '+90') });
+  };
+  pane.append(
+    f.group('Size', () => [
+      f.number({ key: 'size', label: 'Size', min: 3, max: 2000, unit: 'blocks', enabled: x => !x.unlink,
+        help: 'How many blocks the model measures along the side chosen below. Bigger means more detail and more blocks to place.' }),
+      f.select({ key: 'axis', label: 'Measured along', enabled: x => !x.unlink, options: [['longest', 'Longest side'], ['y', 'Height (Y)'], ['x', 'Width (X)'], ['z', 'Length (Z)']],
+        help: '“Longest side” fits the model’s longest side to the size, so models that lie on their side still come out the size you expect.' }),
+      dimsNote,
+      h('div', { class: 'inline', style: { margin: '2px 0 6px' } }, scanBtn, scanMsg), scanBox,
+      f.toggle({ key: 'unlink', label: 'Set each side separately', help: 'Give an exact width, height and length. The model is stretched to fit, so it can end up squashed.' }),
+      f.number({ key: 'size_xyz', index: 0, label: 'Width (X)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
+      f.number({ key: 'size_xyz', index: 1, label: 'Height (Y)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
+      f.number({ key: 'size_xyz', index: 2, label: 'Length (Z)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
+    ]),
+    f.group('Orientation', () => [
+      turn('X', 0), turn('Y', 1), turn('Z', 2),
+      f.toggle({ key: 'swap_yz', label: 'Stand it up (model is Z-up)', help: 'Many STL files (Thingiverse and friends) treat Z as up and come in lying on their back. This stands them up. Leave it off for .glb files.' }),
+      f.seg({ key: 'mirror', label: 'Mirror', options: [['', 'Off'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']], help: 'Flip the model along one axis.' }),
+    ]),
+    f.group('Inside', () => [
+      f.toggle({ key: 'hollow', label: 'Hollow: keep only the outer shell', help: 'Removes every block that cannot be seen from outside. The fewest blocks to gather and place.' }),
+      f.toggle({ key: 'fill_interior', label: 'Fill the inside solid', help: 'Fills closed-off spaces inside the model with blocks. With Hollow also on you get one clean outer shell with nothing inside.' }),
+    ]),
+    f.group('Advanced', () => [
+      f.select({ key: 'algorithm', label: 'Surface method', help: 'How the model’s surface is turned into blocks. Standard suits almost everything.',
+        options: [['ray', 'Standard'], ['bvh_ray', 'Standard, all surfaces (bvh_ray)'], ['ncrb', 'Tighter shell (ncrb)'], ['bvh_ray_thickness', 'Thicker walls, fewer holes'], ['solid', 'Solid (watertight models)']] }),
+      f.toggle({ key: 'multisample', label: 'Smooth texture sampling', help: 'Averages 16 texture samples per block: less speckle, slightly softer. Off is faster and noisier.' }),
+    ], { id: 'shape-adv', collapsed: true }),
+    h('p', { class: 'note' }, 'Changes on this tab rebuild the shape when you let go, which takes a few seconds on big models. Colour and block changes are near-instant.'));
+}
+
+// ---- Colour -----------------------------------------------------------------------------------
+function buildColour(pane, s) {
+  const f = s.form;
+  pane.append(
+    f.group('Adjust', () => [
+      f.slider({ key: 'brightness', label: 'Brightness', min: -0.5, max: 0.5, step: 0.01 }),
+      f.slider({ key: 'contrast', label: 'Contrast', min: 0.2, max: 2.5, step: 0.01 }),
+      f.slider({ key: 'saturation', label: 'Saturation', min: 0, max: 2.5, step: 0.01, help: '0 is greyscale, 1 leaves the colours alone, higher makes them more vivid.' }),
+      f.slider({ key: 'gamma', label: 'Gamma', min: 0.3, max: 3, step: 0.01, help: 'Lifts or darkens the mid-tones without clipping black and white.' }),
+      f.toggle({ key: 'auto_levels', label: 'Auto levels', help: 'Stretches the colours so the darkest becomes black and the lightest white. Good for washed-out models.' }),
+    ], { note: 'These change the model’s own colours before blocks are matched to them.' }),
+    f.group('Simplify', () => [
+      f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0,
+        help: 'Rounds each colour to this many steps per channel before matching (quantise). Lower gives a flatter, poster look; 0 turns rounding off.' }),
+      f.seg({ key: 'dither_mode', label: 'Dithering', options: [['off', 'Off'], ['ordered', 'Pattern'], ['random', 'Random']],
+        help: 'Mixes neighbouring blocks so in-between colours look right from a distance.' }),
+      f.slider({ key: 'dither_magnitude', label: 'Dither strength', min: 0, max: 64, step: 1, enabled: x => x.dither_mode !== 'off' }),
+      f.slider({ key: 'kmeans', label: 'Limit colours', min: 0, max: 64, step: 1, off: 0,
+        help: 'Reduces the model to this many colours before matching (k-means). Fewer colours usually means fewer block types. 0 = no limit.' }),
+    ]));
+}
+
+// ---- Blocks -----------------------------------------------------------------------------------
+function readPalette(S) {   // settings → the editor's working copy
+  const p = S.palette || {};
+  sel = new Set(p.blocks || []); bias = { ...(p.bias || {}) };
+  if (inspected && !studio.blocks.has(inspected)) inspected = null;
+  drawPalette();
+}
+function pushPalette() {
+  const clean = Object.fromEntries(Object.entries(bias).filter(([, v]) => Math.abs(v) > 1e-9));
+  bias = clean;
+  studio.change({ palette: { name: studio.S.palette.name, blocks: [...sel], bias: clean } });
+  drawPalette(); studio.drawMaterials();
+}
+function setBias(id, value) { if (Math.abs(value) < 1e-9) delete bias[id]; else bias[id] = clamp(Math.round(value * 1000) / 1000, -BIAS_MAX, BIAS_MAX); inspected = id; pushPalette(); }
+const nudgeBias = (id, dir) => setBias(id, (bias[id] || 0) - dir * BIAS_STEP);   // negative bias = used more
+function removeBlock(id) {
+  if (sel.size <= 1) return toast('The palette needs at least one block', { kind: 'err' });
+  sel.delete(id); pushPalette();
+  toast(`${niceName(id)} is out of the palette`, { action: { label: 'Undo', run: () => studio.undo() } });
+}
+function drawPalette() {
+  if (!grid) return;
+  grid.draw();
+  const S = studio.S, total = studio.blocks.list.length, entry = (studio.cat.palettes || []).find(p => p.name === S.palette.name);
+  if (![...palSel.options].some(o => o.value === S.palette.name)) palSel.append(h('option', { value: S.palette.name }, S.palette.name));
+  palSel.value = S.palette.name;
+  put(palSum, `${sel.size} of ${total} blocks allowed`, entry && entry.stock ? h('span', { class: 'badge accent', style: { marginLeft: '8px' }, tip: 'This palette knows how many of each block you own. A build never uses more than that.' }, 'stock limits on') : null);
+  drawDetail();
+}
+function drawDetail() {
+  if (!detail) return;
+  const id = hovered || inspected;
+  clear(detail);
+  if (!id) { detail.append(h('span', { class: 'muted' }, 'Click a block to allow or leave it out. Right-click to pick one without changing it.')); return; }
+  const on = sel.has(id), row = (studio.state.report || []).find(r => r.id === id), b = bias[id] || 0;
+  const facts = [on ? 'allowed' : 'left out', row ? `${fmtInt(row.count)} used` : on ? 'not used in this build' : null, row && row.owned != null ? `you own ${fmtInt(row.owned)}` : null].filter(Boolean).join(' · ');
+  const head = h('div', { class: 'row' }, studio.blocks.swatch(id), h('div', { class: 'grow', style: { minWidth: 0 } }, h('b', { class: 'ellip', style: { display: 'block' } }, niceName(id)), h('small', { class: 'faint ellip', style: { display: 'block' } }, `${shortName(id)} · ${facts}`)));
+  detail.append(head);
+  if (hovered && hovered !== inspected) return;
+  const range = h('input', { type: 'range', min: -BIAS_MAX, max: BIAS_MAX, step: 0.005, value: -b, disabled: !on, class: 'grow' });
+  range.style.setProperty('--fill', (100 * (-b + BIAS_MAX) / (2 * BIAS_MAX)).toFixed(1) + '%');
+  range.addEventListener('input', () => { range.style.setProperty('--fill', (100 * (+range.value + BIAS_MAX) / (2 * BIAS_MAX)).toFixed(1) + '%'); });
+  range.addEventListener('change', () => setBias(id, -(+range.value)));
+  detail.append(h('div', { class: 'row', style: { marginTop: '6px' } },
+    h('span', { class: 'muted', tip: 'Nudges the matcher toward or away from this block (per-block bias). Small moves go a long way.' }, 'Use it less'), range, h('span', { class: 'muted' }, 'more'),
+    h('button', { class: 'reset' + (b ? ' on' : ''), tip: 'Clear the preference', onclick: () => setBias(id, 0) }, icon('reset'))));
+}
+function buildBlocks(pane, s) {
+  const f = s.form;
+  palSel = h('select', { class: 'grow', onchange: loadPalette });
+  fillPalettes();
+  palSum = h('div', { class: 'note' });
+  detail = h('div', { class: 'callout', style: { display: 'block', minHeight: '58px' } });
+  grid = blockGrid({ blocks: s.blocks, mode: 'toggle', isOn: n => sel.has(n), isSelected: n => n === inspected,
+    onClick: n => { if (sel.has(n)) { if (sel.size <= 1) return toast('The palette needs at least one block', { kind: 'err' }); sel.delete(n); } else sel.add(n); inspected = n; pushPalette(); },
+    onContext: n => { inspected = n; drawPalette(); },
+    onHover: n => { hovered = n; drawDetail(); },
+    marks: n => { const st = Math.round(-(bias[n] || 0) / BIAS_STEP); return st ? { text: (st > 0 ? '+' : '') + st, cls: st > 0 ? 'more' : '' } : null; } });
+  grid.grid.style.height = '264px';
+  const show = h('div', { class: 'seg' });
+  const showBtns = [['all', 'All'], ['on', 'Allowed'], ['off', 'Left out']].map(([v, l]) => { const b = h('button', { type: 'button', onclick: () => { grid.setShow(v); showBtns.forEach(x => x.classList.toggle('on', x === b)); } }, l); show.append(b); return b; });
+  showBtns[0].classList.add('on');
+  const bulk = fn => () => { for (const n of grid.visible()) fn(n); if (!sel.size) sel.add(grid.visible()[0] || s.blocks.list[0].name); pushPalette(); };
+  pane.append(
+    h('section', { class: 'group' },
+      h('div', { class: 'gh' }, h('h3', null, 'Palette'), helpDot('The blocks a build may use. Pick a ready-made palette, then switch single blocks on or off below.')),
+      h('div', { class: 'row' }, palSel, button('', { cls: 'icon', ic: 'more', tip: 'Save, paste or copy this palette', onclick: e => paletteMenu(e.currentTarget) })),
+      palSum,
+      h('div', { class: 'row', style: { marginTop: '8px' } }, grid.search, grid.orderBtn),
+      grid.chips,
+      h('div', { class: 'row', style: { marginBottom: '6px' } }, show, h('span', { class: 'grow' }),
+        button('', { cls: 'icon sm', ic: 'more', tip: 'Allow, leave out or invert every block showing below', onclick: e => menu(e.currentTarget, [
+          { heading: 'The blocks showing below' },
+          { label: 'Allow them all', ic: 'check', run: bulk(n => sel.add(n)) },
+          { label: 'Leave them all out', ic: 'x', run: bulk(n => sel.delete(n)) },
+          { label: 'Invert them', ic: 'reset', run: bulk(n => (sel.has(n) ? sel.delete(n) : sel.add(n))) }]) })),
+      grid.grid, detail),
+    f.group('Matching', () => [
+      f.slider({ key: 'smoothness', label: 'Calm textures', min: 0, max: 2, step: 0.01,
+        help: 'Higher prefers even-looking blocks (concrete, wool) over busy ones (ores, gravel), giving up a little colour accuracy (smoothness). 0 = closest colour, whatever the texture.' }),
+      f.select({ key: 'fallable', label: 'Sand, gravel…', help: 'Blocks that fall: sand, gravel, concrete powder, anvils. A block that would land on air is never left hanging unless you choose “Use them anyway”.',
+        options: [['replace_falling', 'Swap the ones that would fall'], ['replace_fallable', 'Never use them'], ['do_nothing', 'Use them anyway']] }),
+      f.number({ key: 'min_blocks', label: 'Fewest of a kind', min: 0, max: 100000, step: 1, unit: 'blocks',
+        help: 'Block types the build would use fewer times than this are swapped for the nearest block that stays, so there are fewer kinds to carry. 0 = off.' }),
+    ]),
+    f.group('Advanced', () => [
+      f.toggle({ key: 'contextual', label: 'Match the faces you can see', help: 'Compares each block’s visible faces rather than its overall colour (contextual averaging). Matters for blocks whose top and sides differ, like logs.' }),
+      f.seg({ key: 'colour_space', label: 'Colour distance', options: [['rgb', 'RGB'], ['lab', 'LAB']], help: 'How “closest colour” is measured. LAB follows the eye more closely and often picks fewer block types.' }),
+      f.toggle({ key: 'lighting', label: 'Light up dark places', help: 'Swaps blocks that would sit in darkness for the closest glowing block (glowstone, sea lantern, froglights…).' }),
+      f.number({ key: 'light_threshold', label: 'Darker than', min: 0, max: 14, step: 1, unit: 'light', visible: x => !!x.lighting, help: 'Blocks lit below this level get swapped (1 = only total darkness).' }),
+    ], { id: 'blocks-adv', collapsed: true }));
+}
+function fillPalettes() {
+  const yours = studio.cat.palettes.filter(p => p.yours), built = studio.cat.palettes.filter(p => !p.yours);
+  clear(palSel);
+  const group = (label, list) => { if (!list.length) return; const g = h('optgroup', { label }); for (const p of list) g.append(h('option', { value: p.name }, p.name + (p.stock ? '  (your stock)' : ''))); palSel.append(g); };
+  group('Your palettes', yours); group('Built in', built);
+}
+async function loadPalette() {
+  try {
+    const p = await api('api/palette/load?name=' + encodeURIComponent(palSel.value));
+    sel = new Set(p.blocks); bias = { ...(p.bias || {}) }; inspected = null;
+    studio.change({ palette: { name: p.name, blocks: p.blocks, bias } });
+    drawPalette(); studio.drawMaterials();
+  } catch (e) { fail(e); drawPalette(); }
+}
+function paletteMenu(anchor) {
+  menu(anchor, [
+    { label: 'Save this palette as…', ic: 'save', run: savePalette },
+    { label: 'Paste a list of blocks…', ic: 'paste', run: pasteBlocks },
+    { label: 'Copy the allowed blocks', ic: 'copy', run: () => copyText([...sel].map(shortName).join('\n'), `${sel.size} block names copied`) },
+  ]);
+}
+async function savePalette() {
+  const cur = studio.cat.palettes.find(p => p.name === studio.S.palette.name);
+  const name = await askText({ title: 'Save palette', label: 'Name for this set of blocks and preferences', value: cur && cur.yours ? cur.name : '', ok: 'Save',
+    note: 'Saved palettes show under “Your palettes” and work on the command line as --palette NAME.' });
+  if (!name) return;
+  try {
+    const r = await api('api/palette/save', { name, blocks: [...sel], bias });
+    studio.cat = await api('api/catalogue'); fillPalettes();
+    studio.change({ palette: { name: r.name, blocks: [...sel], bias } }, { undoable: false });
+    drawPalette(); toast(`Palette “${r.name}” saved`, { kind: 'ok' });
+  } catch (e) { fail(e); }
+}
+function pasteBlocks() {
+  const box = h('textarea', { rows: 8, placeholder: 'stone\noak_planks, white_wool\nminecraft:obsidian', spellcheck: 'false' });
+  const use = replace => () => {
+    const names = box.value.split(/[\s,]+/).filter(Boolean).map(fullName), known = names.filter(n => studio.blocks.has(n));
+    if (!known.length) { toast('None of those are blocks this atlas knows', { kind: 'err' }); return true; }
+    if (replace) sel = new Set(known); else for (const n of known) sel.add(n);
+    pushPalette();
+    toast(`${known.length} block${known.length === 1 ? '' : 's'} ${replace ? 'set as the palette' : 'added'}` + (names.length > known.length ? `; ${names.length - known.length} not recognised` : ''), { kind: 'ok' });
+  };
+  modal({ title: 'Paste a list of blocks', body: [h('p', { class: 'note' }, 'Block names separated by spaces, commas or new lines. “minecraft:” is optional.'), box],
+    actions: [{ label: 'Cancel', kind: 'ghost' }, { label: 'Add to palette', run: use(false) }, { label: 'Use only these', kind: 'primary', run: use(true) }] });
+}
+
+// ---- things that follow the server's state ----------------------------------------------------
+function onState(st) {
+  if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';
+  const sc = st.scan || { results: [] }, key = JSON.stringify(sc);
+  if (scanBtn) scanBtn.disabled = !!sc.running || !!(studio.S && studio.S.unlink) || !st.model_path;
+  if (key !== scanKey && scanBox) {
+    scanKey = key;
+    scanMsg.textContent = sc.error || (sc.running ? `Trying sizes… ${sc.done}/${sc.total}` : '');
+    clear(scanBox);
+    if (sc.results && sc.results.length) {
+      const list = h('div', { class: 'scan' }), shown = sc.results.slice(0, 9);
+      const lo = Math.min(...shown.map(r => r.quality)), span = Math.max(0.01, shown[0].quality - lo);   // bars compare these sizes with each other
+      shown.forEach((r, i) => list.append(h('button', { type: 'button', class: i === 0 ? 'best' : '', tip: `Gaps in the surface: ${(100 * r.holes).toFixed(1)}% overall, ${(100 * r.head_holes).toFixed(1)}% near the top`,
+        onclick: () => { studio.change({ size: r.size }); studio.form.sync(); } },
+        h('b', null, r.size), h('span', { class: 'q' }, h('i', { style: { width: (12 + 88 * (r.quality - lo) / span).toFixed(0) + '%' } })), h('span', { class: 'muted tnum' }, i === 0 ? `best · ${r.quality.toFixed(1)}` : r.quality.toFixed(1)))));
+      scanBox.append(list, h('p', { class: 'note tight' }, 'Click a size to use it.'));
+    }
+  }
+  if (detail && !hovered) drawDetail();
+}

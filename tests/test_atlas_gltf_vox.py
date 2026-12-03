@@ -248,7 +248,8 @@ def test_viewer_html(tmp_path, atlas):
     bg = BlockGrid(blocks, ["minecraft:air", "minecraft:stone"], np.zeros(3, np.int32))
     html = viewer_html(bg, atlas, "cube")
     assert "<b>cube</b>" in html and "27 blocks" in html
-    assert 'id="sheet" type="text/plain">data:image/png;base64,' in html and "buildMeshes" in html
+    assert 'id="sheet" type="text/plain">data:image/png;base64,' in html
+    assert '"sg/view3d":"data:text/javascript;base64,' in html  # the studios' 3D view, embedded
     # three.js is bundled inline: no network, works offline / behind blockers / as file://
     assert "data:text/javascript;base64," in html and "cdn.jsdelivr" not in html and "THREE_" not in html
     data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])

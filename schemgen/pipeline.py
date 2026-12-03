@@ -49,6 +49,7 @@ class RunResult:
     cached: list[str] = field(default_factory=list)
     viewer: Path | None = None
     installed: list[Path] = field(default_factory=list)
+    project: Path | None = None  # project.yaml in the run folder: every setting of this run
 
 
 @contextmanager
@@ -59,7 +60,7 @@ def _timed(name: str, timings: dict[str, float], bar: Any = None) -> Iterator[No
     yield
     dt = time.perf_counter() - t0
     timings[name] = dt
-    log.info("%s: %.2fs", name, dt)
+    log.debug("%s: %.2fs", name, dt)  # the summary lists the slow stages; -v shows them all
     if bar is not None:
         bar.update(1)
 
@@ -93,7 +94,10 @@ def stage_import_voxels(config: Config) -> VoxelGrid:
 def stage_import(config: Config) -> Mesh:
     if not config.input:
         raise ValueError("no input model given")
-    mesh = load_mesh(config.resolve_path(config.input), config.materials or None, config.image_axis)
+    path = config.resolve_path(config.input).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"model not found: {config.input} (looked for {path.resolve()})")
+    mesh = load_mesh(path, config.materials or None, config.image_axis)
     mesh.warnings.extend(mesh.validate(config.voxelise.constraint_axis))
     log.info(
         "Imported %s: %s vertices, %s triangles",
@@ -317,6 +321,27 @@ def stage_viewer(bg: BlockGrid, config: Config, atlas: Atlas | None) -> Path | N
     return p
 
 
+PROJECT_HEADER = "# Schem Gen project: every setting of this run.\n"
+
+
+def stage_project(config: Config) -> Path | None:
+    """Write `project.yaml` into the run folder so the run can be repeated (`schemgen convert
+    --config`) or reopened in the studio (`schemgen studio`). The model path is made absolute so
+    the file works from any folder. A run started from that very file leaves it alone."""
+    folder, _name, _files = run_paths(config)
+    path = folder / "project.yaml"
+    if config.source and Path(config.source).resolve() == path.resolve():
+        return path
+    data = config.to_dict()
+    if config.input:
+        data["input"] = str(config.resolve_path(config.input).expanduser().resolve())
+    import yaml
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(PROJECT_HEADER + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return path
+
+
 def default_schematics_dir() -> Path:
     """Litematica's schematics folder for the official launcher on this OS."""
     import os
@@ -496,6 +521,7 @@ def run(config: Config, progress: bool = True) -> RunResult:
             result.viewer = stage_viewer(bg, config, atlas)
             result.installed, install_warnings = stage_install(result.outputs, config)
             _warn(result, install_warnings)
+            result.project = stage_project(config)
         if config.render.views or config.render.slices:
             with _timed("render", t, bar):
                 result.renders = stage_render(bg, config, atlas)
@@ -506,28 +532,48 @@ def run(config: Config, progress: bool = True) -> RunResult:
             result.report = build_report(bg, run_paths(config)[1])
     finally:
         bar.close()
-    log.info("Total: %.2fs", sum(t.values()))
+    log.debug("Total: %.2fs", sum(t.values()))
     return result
 
 
+def _size(path: Path) -> str:
+    n = path.stat().st_size if path.exists() else 0
+    return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, round(n / 1024)):,} KB"
+
+
 def summarize(result: RunResult, top: int = 15) -> str:
+    """What a run did, for the terminal: the materials table, then where everything went."""
     lines = []
     if result.report is not None:
-        lines.append(format_table(result.report, top))
-    if result.outputs:
-        lines.append(f"Run folder: {result.outputs[0].parent}")
-        lines.append("Outputs: " + ", ".join(str(p) for p in result.outputs))
-    if result.installed:
-        lines.append("Installed: " + ", ".join(str(p) for p in result.installed))
+        lines += [format_table(result.report, top), ""]
+    rows: list[tuple[str, str]] = []
+    for p in result.outputs:
+        rows.append(("Wrote", f"{p}  ({_size(p)})" if p.exists() else str(p)))
+    for p in result.installed:
+        rows.append(("Copied into Minecraft", str(p)))
     if result.renders:
-        lines.append("Previews: " + ", ".join(str(p) for p in result.renders))
+        folder = result.renders[0].parent
+        names = ", ".join(p.stem for p in result.renders if p.parent == folder)
+        rows.append(("Previews", f"{folder}/  ({names})"))
+        rows += [("", str(p)) for p in result.renders if p.parent != folder]
     if result.viewer:
-        lines.append(f"Viewer: {result.viewer} (open in a browser)")
+        rows.append(("3D viewer", f"{result.viewer}  (open it in a browser)"))
     if result.report_path:
-        lines.append(f"Report: {result.report_path}")
+        rows.append(("Materials list", str(result.report_path)))
+    if result.project:
+        rows.append(
+            ("Project file", f"{result.project}  (`schemgen studio {result.project}` to tweak it live)")
+        )
+    width = max((len(k) for k, _ in rows), default=0)
+    last = None
+    for key, value in rows:
+        lines.append(f"{key if key != last else '':<{width}}  {value}")
+        last = key
     if result.cached:
         lines.append("From cache: " + ", ".join(result.cached))
     if result.warnings:
-        lines.append("Warnings:\n  - " + "\n  - ".join(result.warnings))
-    lines.append("Timings: " + ", ".join(f"{k} {v:.2f}s" for k, v in result.timings.items()))
+        lines.append("Notes:\n  - " + "\n  - ".join(result.warnings))
+    total = sum(result.timings.values())
+    slow = [f"{k} {v:.1f}s" for k, v in result.timings.items() if v >= 0.05]
+    lines.append(f"Took {total:.1f}s" + (f" ({', '.join(slow)})" if slow else ""))
     return "\n".join(lines)

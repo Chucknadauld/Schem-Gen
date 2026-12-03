@@ -193,3 +193,25 @@ def preview_sheet(fonts: list[FontInfo], text: str = "Schem Gen", size: int = 36
         except Exception as exc:  # noqa: BLE001 — a broken font file should not kill the sheet
             d.text((x0 + 8, y0 + 24), f"cannot render: {exc}", font=label_font, fill=(220, 90, 90))
     return sheet
+
+
+def preview_line(font: FontInfo, text: str = "Schem Gen", size: int = 30) -> Any:
+    """`text` drawn in one font as a transparent RGBA image with light ink, trimmed to the ink
+    (the studio's font list shows one per font)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    if font.path is None:
+        pf = font.pixel or pixelfont.DEFAULT
+        bm = pf.render_line(text)
+        scale = max(1, size // pf.height)
+        mask = Image.fromarray((bm * 255).astype("uint8"), "L").resize(
+            (max(1, bm.shape[1] * scale), max(1, bm.shape[0] * scale)), Image.Resampling.NEAREST
+        )
+    else:
+        ttf = ImageFont.truetype(str(font.path), size)
+        left, top, right, bottom = (int(round(v)) for v in ttf.getbbox(text))
+        mask = Image.new("L", (max(1, right - left + 4), max(1, bottom - top + 4)), 0)
+        ImageDraw.Draw(mask).text((2 - left, 2 - top), text, font=ttf, fill=255)
+    out = Image.new("RGBA", mask.size, (236, 238, 240, 0))
+    out.putalpha(mask)
+    return out

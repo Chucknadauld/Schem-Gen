@@ -7,13 +7,14 @@ import urllib.request
 import numpy as np
 import pytest
 
+from schemgen.app import App, bind, make_server
 from schemgen.assign import AssignSettings, BlockMatcher, assign_blocks
 from schemgen.cli import main
 from schemgen.config import Config
 from schemgen.modifiers import apply_voxel_modifiers
 from schemgen.modifiers.voxel.adjust import adjust_colours
 from schemgen.palette import Palette, resolve_palette
-from schemgen.studio import DEFAULT_SETTINGS, StudioSession, make_server, settings_to_config
+from schemgen.studio import DEFAULT_SETTINGS, StudioSession, list_projects, settings_to_config
 from schemgen.userconfig import load_layered, merge, palette_search_dirs
 from tests.conftest import CUBE_TRIS, CUBE_VERTS, grid_from, write_obj
 
@@ -162,19 +163,29 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
     assert saved.exists() and session.load_palette("studio-test") == {
         "name": "studio-test", "blocks": ["minecraft:obsidian"], "bias": {"minecraft:obsidian": -0.2}
     }  # fmt: skip
-    assert "studio-test" in session.state()["presets"]
+    mine = next(p for p in session.catalogue()["palettes"] if p["name"] == "studio-test")
+    assert mine == {"name": "studio-test", "yours": True, "stock": False}
 
-    server = make_server(session, port=0)
+    app = App()
+    sid = app.add("model", session)
+    server = make_server(app, port=0)
     port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        base_url = f"http://127.0.0.1:{port}"
+        root = f"http://127.0.0.1:{port}"
+        base_url = root + app.path(sid).rstrip("/")  # the studio's own page; its API sits under it
         page = urllib.request.urlopen(base_url + "/").read().decode()
-        assert "Schem Gen studio" in page
-        assert "data:text/javascript;base64," in page and "cdn.jsdelivr" not in page and "THREE_" not in page
-        assert "buildMeshes" in page and "/*MESH_JS*/" not in page
+        assert "Schem Gen studio" in page and "/static/studio.js" in page
+        # three.js and the page code come from this server: no network, works offline / behind blockers
+        assert "/static/vendor/three.module.min.js" in page and "cdn." not in page and "THREE_" not in page
+        assert b"buildMeshes" in urllib.request.urlopen(root + "/static/view3d.js").read()
+        assert urllib.request.urlopen(root + "/static/vendor/three.module.min.js").status == 200
         state = json.loads(urllib.request.urlopen(base_url + "/api/state").read())
-        assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and len(state["atlas"]) == 359
+        assert state["model"] == "cube.obj" and state["dims"] == [7, 7, 7] and state["kind"] == "model"
+        assert len(json.loads(urllib.request.urlopen(base_url + "/api/catalogue").read())["atlas"]) == 359
+        # a page that already has this version is not sent the heavy parts again
+        again = json.loads(urllib.request.urlopen(f"{base_url}/api/state?v={state['version']}").read())
+        assert "settings" in state and "report" in state and "settings" not in again and "report" not in again
         blocks = json.loads(urllib.request.urlopen(base_url + "/api/blocks").read())
         assert blocks["count"] > 0 and blocks["dims"] == [7, 7, 7] and blocks["atlasSize"] == 20
         assert urllib.request.urlopen(base_url + "/api/sheet.png").status == 200
@@ -204,7 +215,7 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
         assert result["installed"] == [] and result["install_warnings"] == []
         # every export also lands in the studio's Saved list, reopening with the same settings
         assert result["saved"] == "cube_export"
-        assert [p["name"] for p in session.state()["saved"]] == ["cube_export"]
+        assert [p["name"] for p in list_projects()] == ["cube_export"]
         # "also copy to Minecraft": writes out/NAME/ and copies into export.install_dir; a second
         # export of the same name is not overwritten (install_force off) and says so
         mc = tmp_path / "mc_schematics"
@@ -244,17 +255,15 @@ def test_studio_session_and_http(tmp_path, monkeypatch):
 def test_studio_moves_to_next_free_port(tmp_path):
     import socket
 
-    from schemgen.studio import _bind
-
     blocker = socket.socket()
     blocker.bind(("127.0.0.1", 0))
     blocker.listen()
     busy = blocker.getsockname()[1]
     try:
-        server = _bind(None, None, busy)  # type: ignore[arg-type]  # session unused until a request
+        server = bind(App(), None, busy)
         assert server.server_address[1] != busy
         server.server_close()
         with pytest.raises(OSError):
-            _bind(None, busy, 8766)  # type: ignore[arg-type]  # an explicit --port must be free
+            bind(App(), busy, 8766)  # an explicit --port must be free
     finally:
         blocker.close()

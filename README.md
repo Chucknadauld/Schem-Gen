@@ -10,18 +10,17 @@ for large builds (hundreds of blocks per axis, millions of voxels). Targets Mine
 
 ![The sample skull converted at 120 blocks long](docs/img/skull.png)
 
-- **`schemgen convert`**: model → schematic, previews and a material list in one command.
-- **`schemgen studio`**: a local browser page with live sliders, a palette editor with per-block
-  bias, and one-click export of a reproducible `project.yaml`.
-- **`schemgen art`** / **`art-studio`**: flat text and picture builds (walls, floors, ceilings)
-  in any of 106 bundled fonts.
-- **Palettes**: build only from the blocks you have; presets, globs, or a palette made from a
-  previous build's report.
+- **`schemgen`**: the app, in your browser. Drop a model in and tweak it live in 3D (size,
+  colours, which blocks), or design text and picture walls; save projects, export in any format.
+- **`schemgen convert`**: model → schematic, 3D viewer, previews and a materials list in one command.
+- **`schemgen art`**: flat text and picture builds (walls, floors, ceilings) in any of 106 bundled fonts.
+- **Palettes**: build only from the blocks you have; presets, globs, your chest stock, or a
+  palette made from a previous build's report.
 - **Python hooks** at every stage, mirroring ObjToSchematic's Lua scripting API.
 
 ![Text built from gold blocks with a black concrete outline](docs/img/art.png)
 
-**New here? Read [USAGE.md](USAGE.md)**, a one-page guide to the workflow and every flag.
+**New here? Read [USAGE.md](USAGE.md)**, a one-page guide to the app, the workflow and every flag.
 
 ## Install
 
@@ -36,17 +35,33 @@ uv run schemgen --help
 
 Or straight from GitHub: `pip install git+https://github.com/Chucknadauld/Schem-Gen.git`.
 
-Try it on the bundled sample:
+Try it:
 
 ```sh
-uv run schemgen convert samples/skull.obj -o out/skull --render all --report
-uv run schemgen studio samples/skull.obj
+uv run schemgen                               # the app: drop samples/skull.obj onto the page
+uv run schemgen studio samples/skull.obj      # or open it straight in the studio
+uv run schemgen convert samples/skull.obj -o out/skull --render all --report --open
 ```
+
+## The app
+
+`schemgen` serves a local page (nothing leaves your computer) with a home screen and two studios.
+The **model studio** shows the build exactly as Minecraft will draw it and re-matches the blocks
+as you change things: Shape (size, rotation, hollow), Colour, Blocks (the palette, block by
+block) and Materials (what to gather, in shulker boxes). The **art studio** does the same for
+text and pictures on walls and floors. Both have undo, saved projects with thumbnails, and an
+export dialog that writes any of the formats and can copy the schematic into Minecraft.
 
 ## CLI
 
 ```sh
-# model → schematic, previews and a block report
+# model → schematic, previews and a materials list
+schemgen convert model.stl -o build.litematic \
+  --size 250 --swap-yz --rotate 0,90,0 --hollow \
+  --palette obsidian-only --smoothness 0.2 --colours 16 --min-per-block 200 \
+  --render all --report --open
+
+# the same thing spelled out step by step (every stage is scriptable)
 schemgen convert model.stl -o build.litematic \
   --axis y --size 250 --algorithm bvh_ray --multisample --overlap average \
   --pre swap_yz --pre rotate=0,90,0 --pre center \
@@ -69,9 +84,10 @@ schemgen palette list | show wool | preview survival-cheap -o sheet.png
 ```
 
 Every run writes into **one folder**: `-o out/NAME` (or `-o out/NAME.litematic`) produces
-`out/NAME/NAME.litematic` plus `iso.png`/`top.png`/…, `slices/`, `report.json` and the
-`cache_*.npz` files; without `-o` the folder is named after the model. `render`, `report` and
-`view` on an existing schematic write next to it in the same way.
+`out/NAME/NAME.litematic` plus `viewer.html`, `project.yaml` (every setting, to repeat the run or
+open it in the studio), `png/iso.png`/`top.png`/…, `slices/`, `report.json` and the `cache_*.npz`
+files; without `-o` the folder is named after the model. `render`, `report` and `view` on an
+existing schematic write next to it in the same way.
 
 Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png`/`.jpg`
 (pixel-art plane, `--image-axis vertical|flat`). Outputs by extension: `.litematic`
@@ -129,7 +145,9 @@ from schemgen import *
 
 mesh = load_mesh("model.obj")
 grid = voxelise(mesh, VoxeliseSettings(size=120, algorithm="bvh_ray"))
-grid = apply_voxel_modifiers(grid, [{"quantise": {"factor": 32}}, {"dither": {"mode": "ordered", "magnitude": 32}}])
+grid = apply_voxel_modifiers(
+    grid, [{"quantise": {"factor": 32}}, {"dither": {"mode": "ordered", "magnitude": 32}}]
+)
 atlas = load_atlas("vanilla")
 palette = resolve_palette("wool", atlas)
 blocks = assign_blocks(grid, atlas, palette, AssignSettings(smoothness=0.5))
@@ -176,7 +194,7 @@ schemgen convert model.obj -o build.litematic --colour-space lab     # match in 
 schemgen export build.litematic -o build.glb                        # atlas-textured mesh for Blender
 schemgen export build.litematic -o voxels.glb --gltf-mode voxels    # vertex-coloured
 schemgen convert model.vox -o build.litematic --palette wool         # MagicaVoxel in, voxelising skipped
-schemgen view build.litematic -o build.html                          # three.js viewer, open in a browser
+schemgen view build.litematic -o build.html                          # 3D viewer page, open in a browser
 ```
 
 The atlas builder reproduces v1's `vanilla.atlas` to floating-point precision on the 1.20.1
@@ -234,5 +252,5 @@ needed to use or test Schem Gen.
 
 BSD 3-Clause, see [LICENSE](LICENSE). The algorithms, the vanilla atlas, the v1 palettes and the
 skull sample come from [ObjToSchematic](https://github.com/LucasDower/ObjToSchematic) by Lucas
-Dower (BSD 3-Clause). Bundled fonts are from Google Fonts (OFL / Apache 2.0) and the viewer uses
-[three.js](https://threejs.org) (MIT). Not affiliated with Mojang or Microsoft.
+Dower (BSD 3-Clause). Bundled fonts are from Google Fonts (OFL / Apache 2.0) and the app and viewer
+use [three.js](https://threejs.org) (MIT), bundled. Not affiliated with Mojang or Microsoft.

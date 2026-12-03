@@ -129,6 +129,6 @@ def test_install_flag(tmp_path, capsys):
     args = ["convert", str(obj), "-o", str(tmp_path / "o" / "c"), "--size", "5", "--no-multisample", "-q",
             "--install", "--install-dir", str(target)]  # fmt: skip
     assert main(args) == 0 and (target / "c.litematic").exists()
-    assert "Installed:" in capsys.readouterr().out
+    assert "Copied into Minecraft" in capsys.readouterr().out
     assert main(args) == 0 and "already exists; add --force" in capsys.readouterr().out
-    assert main(args + ["--force"]) == 0 and "Installed:" in capsys.readouterr().out
+    assert main(args + ["--force"]) == 0 and "Copied into Minecraft" in capsys.readouterr().out

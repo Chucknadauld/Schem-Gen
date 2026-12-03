@@ -1,19 +1,16 @@
-"""Studio without a model: drop files onto the page, switch models, new tabs, stock in the studio."""
+"""Studio without a model: drop files onto the page, switch models, stock in the studio."""
 
 from __future__ import annotations
 
 import io
 import json
-import threading
 import time
-import urllib.request
 import zipfile
 
 from schemgen import cli
 from schemgen.config import Config
 from schemgen.studio import (
     StudioSession,
-    _bind,
     finish_upload,
     settings_to_config,
     store_upload,
@@ -102,11 +99,14 @@ def test_empty_studio_waits_then_opens_a_dropped_model_keeping_settings(tmp_path
     assert s.settings["contrast"] == 1.3
 
 
-def test_cli_without_arguments_opens_an_empty_studio(monkeypatch):
-    seen = {}
-    monkeypatch.setattr("schemgen.studio.serve", lambda model, cfg, **kw: seen.update(model=model))
+def test_cli_without_a_model_opens_the_home_screen(monkeypatch):
+    seen = []
+    monkeypatch.setattr("schemgen.studio.serve", lambda model, cfg, **kw: seen.append((model, kw)))
     assert cli.main(["studio", "--no-open"]) == 0
-    assert seen == {"model": None}
+    assert cli.main([]) == 0  # plain `schemgen` is the app too
+    assert cli.main(["app", "--port", "9123", "--no-open"]) == 0
+    assert [m for m, _ in seen] == [None, None, None]
+    assert seen[2][1]["port"] == 9123 and seen[2][1]["open_browser"] is False
 
 
 def test_hand_picked_blocks_keep_stock(tmp_path):
@@ -132,30 +132,3 @@ def test_hand_picked_blocks_keep_stock(tmp_path):
     assert pal.stock == {"minecraft:white_wool": 9} and "minecraft:stone" in pal.blocks
     settings["palette"]["name"] = "wool"  # a palette without stock adds nothing
     assert "stock_from" not in settings_to_config(settings, Config()).assign.palette
-
-
-def test_new_tab_starts_another_empty_studio():
-    s = StudioSession(None, _base())
-    servers = []
-
-    def launch() -> str:
-        other = StudioSession(None, _base())
-        srv = _bind(other, None, 18900)
-        servers.append(srv)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        return f"http://127.0.0.1:{srv.server_address[1]}/"
-
-    s.launcher = launch
-    main = _bind(s, None, 18800)
-    threading.Thread(target=main.serve_forever, daemon=True).start()
-    try:
-        port = main.server_address[1]
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/new", data=b"{}", method="POST")
-        url = json.loads(urllib.request.urlopen(req, timeout=10).read())["url"]
-        assert url != f"http://127.0.0.1:{port}/"
-        state = json.loads(urllib.request.urlopen(url + "api/state", timeout=10).read())
-        assert state["model_path"] is None
-    finally:
-        for srv in [main, *servers]:
-            srv.shutdown()
-            srv.server_close()
