@@ -442,7 +442,7 @@ class AppHandler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def _studio_post(self, o: OpenStudio, route: str, body: dict[str, Any]) -> None:
-        from ..studio import finish_upload
+        from ..studio import add_to_model, finish_upload, upload_completes
 
         s = o.session
         if route == "settings":
@@ -471,7 +471,14 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "upload/done":  # a model dropped on a studio replaces its model, keeping the look
             if o.kind != "model":
                 raise ValueError("drop pictures on the Picture tab")
-            model = finish_upload(str(body.get("token") or ""))
+            token = str(body.get("token") or "")
+            missing = list(s.mesh.missing_files) if s.mesh is not None else []
+            if upload_completes(token, s.model, missing):  # the .mtl / textures this model asked for
+                added = add_to_model(token, s.model, missing)
+                s.open_model(s.model, same=True)
+                self._json({"ok": True, "model": str(s.model), "added": added})
+                return
+            model = finish_upload(token)
             s.open_model(model)
             self._json({"ok": True, "model": str(model)})
         elif route == "scan" and o.kind == "model":

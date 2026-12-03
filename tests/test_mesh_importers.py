@@ -146,3 +146,36 @@ def test_face_normals_unit_length():
     n = mesh.face_normals()
     np.testing.assert_allclose(np.linalg.norm(n, axis=1), 1.0, atol=1e-6)
     assert repair_materials(mesh).materials  # idempotent on a clean mesh
+
+
+def test_obj_vertex_colours_are_kept(tmp_path):
+    import numpy as np
+
+    from schemgen.importers.obj import VERTEX_COLOUR_MATERIAL
+    from schemgen.voxelise.base import sample_texture
+
+    path = tmp_path / "painted.obj"
+    path.write_text(
+        "v 0 0 0 0.6 0.3 0.2\nv 1 0 0 0.5 0.4 0.3\nv 0 1 0 0.7 0.35 0.25\nv 1 1 0 0.4 0.45 0.5\n"
+        "f 1 2 3\nf 2 4 3\n"
+    )
+    mesh = load_mesh(path)
+    assert mesh.material_names[int(mesh.tri_material[0])] == VERTEX_COLOUR_MATERIAL
+    mat = mesh.materials[VERTEX_COLOUR_MATERIAL]
+    cols = np.array([[0.6, 0.3, 0.2], [0.5, 0.4, 0.3], [0.7, 0.35, 0.25], [0.4, 0.45, 0.5]])
+    uvs = mesh.corner_uvs().astype(np.float64)
+    for t, tri in enumerate(mesh.tris):
+        for w in ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1 / 3, 1 / 3, 1 / 3], [0.2, 0.5, 0.3]):
+            w = np.array(w, dtype=np.float64)
+            got = sample_texture(mat, (w[:, None] * uvs[t]).sum(0)[None])[0, :3]
+            assert np.abs(got - w @ cols[tri]).max() < 2 / 255  # the corners' blend, not a guess
+
+
+def test_obj_reports_missing_mtl_and_textures(tmp_path):
+    obj = tmp_path / "m.obj"
+    obj.write_text(
+        "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl a\nf 1/1 2/2 3/3\n"
+    )
+    assert load_mesh(obj).missing_files == ["m.mtl"]
+    (tmp_path / "m.mtl").write_text("newmtl a\nmap_Kd maps\\skin.png\n")
+    assert load_mesh(obj).missing_files == ["maps/skin.png"]

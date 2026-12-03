@@ -403,7 +403,7 @@ class StudioSession:
         self.project: str | None = None  # saved-project name this session was opened from / saved as
         self._rig_lock = threading.RLock()  # building a skeleton's weights takes seconds: one at a time
         self._open_request: tuple[Path, Config, str | None] | None = None
-        self._keep_settings = False  # a dropped model keeps the current settings
+        self._keep_settings: bool | str = False  # a dropped model keeps the current settings
         self._load(Path(model) if model is not None else None, base)
         if fresh and base.studio.hollow:
             self.settings["hollow"] = True
@@ -510,13 +510,14 @@ class StudioSession:
             self.pending = None
         self.event.set()
 
-    def open_model(self, model: Path) -> None:
-        """Switch to another model file, keeping the current settings except its orientation."""
+    def open_model(self, model: Path, same: bool = False) -> None:
+        """Switch to another model file, keeping the current settings except its orientation.
+        `same`: reload this model (files it was missing were added), keeping every setting."""
         if not model.is_file():
             raise FileNotFoundError(str(model))
         with self.lock:
-            self._open_request = (model, self.base, None)
-            self._keep_settings = True
+            self._open_request = (model, self.base, self.project if same else None)
+            self._keep_settings = "all" if same else True
             self.pending = None
         self.event.set()
 
@@ -593,15 +594,17 @@ class StudioSession:
                 self.busy = True
                 self.error = None
                 self.message = "loading model"
-                keep = copy.deepcopy(self.latest) if self._keep_settings else None
+                mode = self._keep_settings
+                keep = copy.deepcopy(self.latest) if mode else None
                 self._keep_settings = False
                 try:
                     self._load(req[0], req[1])
                     self.project = req[2]
                     self.blocks = self.report = self.payload = None
                     if keep is not None:  # orientation and pose belong to the old model; the look stays
-                        for k in ("rotate", "swap_yz", "mirror", "unlink", "size_xyz", "pose", "rig"):
-                            keep[k] = copy.deepcopy(self.settings[k])
+                        if mode != "all":  # ("all": the same model again, now with its textures)
+                            for k in ("rotate", "swap_yz", "mirror", "unlink", "size_xyz", "pose", "rig"):
+                                keep[k] = copy.deepcopy(self.settings[k])
                         self.settings = self.latest = keep
                     else:
                         self.defaults = None  # reset buttons now return to the project's values
@@ -780,6 +783,7 @@ class StudioSession:
             "model_path": str(self.model) if self.model else None,
             "project": self.project,
             "triangles": self.mesh.triangle_count if self.mesh else 0,
+            "missing": self.mesh.missing_files if self.mesh else [],
             "busy": self.is_busy(),
             "message": self.message,
             "error": self.error,
@@ -987,15 +991,11 @@ def store_upload(token: str, name: str, stream: Any, length: int) -> Path:
     return dest
 
 
-def finish_upload(token: str) -> Path:
-    """Unpack zips, move the upload to `models/<name>/` and return the model file to open
-    (3-D formats first; an image only when nothing else was dropped)."""
+def _unzip_all(src: Path) -> None:
+    """Unpack every .zip in an upload folder in place (each into a folder named after it)."""
     import shutil
     import zipfile
 
-    src = _upload_folder(token)
-    if not src.is_dir():
-        raise FileNotFoundError("nothing was uploaded")
     for z in list(src.rglob("*.zip")):
         with zipfile.ZipFile(z) as zf:
             for info in zf.infolist():
@@ -1006,8 +1006,53 @@ def finish_upload(token: str) -> Path:
                 with zf.open(info) as fin, out.open("wb") as fout:
                     shutil.copyfileobj(fin, fout)
         z.unlink()
+
+
+SHAPE_EXTS = (".glb", ".gltf", ".vrm", ".obj", ".stl", ".vox")
+
+
+def upload_completes(token: str, model: Path | None, missing: list[str]) -> bool:
+    """True when a drop holds no 3-D model of its own and `model` is an OBJ waiting for files
+    (its .mtl, its textures): then the drop belongs to that model, not a new one."""
+    src = _upload_folder(token)
+    if model is None or model.suffix.lower() != ".obj" or not missing or not src.is_dir():
+        return False
+    _unzip_all(src)
+    return not any(p.is_file() and p.suffix.lower() in SHAPE_EXTS for p in src.rglob("*"))
+
+
+def add_to_model(token: str, model: Path, missing: list[str]) -> list[str]:
+    """Put the dropped files next to `model`: a file named like one the model is missing goes
+    where the model looks for it (e.g. `textures/skin.png`), anything else beside the model.
+    Returns what was added. Files already there are replaced, the model itself never is."""
+    import shutil
+
+    src = _upload_folder(token)
+    wanted = {Path(m).name.lower(): Path(m) for m in missing}
+    added: list[str] = []
+    for f in sorted(p for p in src.rglob("*") if p.is_file()):
+        if f.name.startswith(".") or f.name.lower() == model.name.lower():
+            continue
+        rel = wanted.get(f.name.lower(), Path(f.name))
+        dest = model.parent / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, dest)
+        added.append(str(rel))
+    shutil.rmtree(src, ignore_errors=True)
+    return added
+
+
+def finish_upload(token: str) -> Path:
+    """Unpack zips, move the upload to `models/<name>/` and return the model file to open
+    (3-D formats first; an image only when nothing else was dropped)."""
+    import shutil
+
+    src = _upload_folder(token)
+    if not src.is_dir():
+        raise FileNotFoundError("nothing was uploaded")
+    _unzip_all(src)
     files = sorted((p for p in src.rglob("*") if p.is_file()), key=lambda p: (len(p.parts), str(p)))
-    models = [p for p in files if p.suffix.lower() in MODEL_EXTS]
+    models =[p for p in files if p.suffix.lower() in MODEL_EXTS]
     main = next((p for p in models if p.suffix.lower() not in (".png", ".jpg", ".jpeg")), None)
     if main is None:
         main = next((p for p in models if p.parent == src), None) or (models[0] if models else None)
