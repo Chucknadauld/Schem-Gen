@@ -171,7 +171,7 @@ export async function createStudio(opts) {
   let toldError = null;
   function drawStatus() {
     if (studio.state.error !== toldError) { toldError = studio.state.error; if (toldError && studio.state.dims) toast(toldError, { kind: 'err' }); }   // a failed change: say why, once
-    const st = studio.state, err = offline ? 'Not connected. Is Schem Gen still running in the terminal?' : (st.error || view.error);
+    const st = studio.state, err = offline ? 'Not connected. Is Schem Gen still running? Start it again, then reload this page.' : (st.error || view.error);
     const busy = !err && st.busy;
     status.className = 'status' + (err ? ' err' : busy ? ' busy' : '');
     statusText.textContent = err ? err : busy ? (BUSY_WORDS[st.message] || 'Working') + '…' : 'Ready';

@@ -430,3 +430,5 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px sol
 .posecard .del:hover { color: var(--err); }
 .vplabel { position: absolute; z-index: 6; pointer-events: none; padding: 2px 7px; border-radius: 5px; background: rgba(16, 18, 20, 0.86); color: #fff; font-size: 12px; white-space: nowrap; }
 .pane .switch + .switch { margin-top: 6px; }
+.samples { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 2px 0; font-size: 12px; }
+.samples:empty { display: none; }

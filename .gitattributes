@@ -1,0 +1,6 @@
+# launchers must keep their line endings on every system and in GitHub's ZIP download
+*.bat -text
+*.sh text eol=lf
+*.command text eol=lf
+*.glb binary
+*.ttf binary

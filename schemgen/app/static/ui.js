@@ -92,7 +92,7 @@ export const helpDot = text => (text ? h('span', { class: 'help', tip: text }, '
 export async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body) };
   let r;
-  try { r = await fetch(path, opt); } catch { throw new Error('Schem Gen is not running any more. Start it again in the terminal, then reload this page.'); }
+  try { r = await fetch(path, opt); } catch { throw new Error('Schem Gen is not running any more. Start it again, then reload this page.'); }
   const isJson = (r.headers.get('content-type') || '').includes('json');
   const data = isJson ? await r.json() : await r.text();
   if (!r.ok || (isJson && data && data.error)) {

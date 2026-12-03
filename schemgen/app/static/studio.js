@@ -60,7 +60,7 @@ function viewMessage(st) {
   if (!key) msgNode = null;
   else if (uploading) msgNode = h('div', null, h('div', { class: 'row', style: { justifyContent: 'center' } }, h('span', { class: 'spinner' }), h('h2', { style: { margin: 0 } }, uploading)));
   else if (key === 'empty') msgNode = h('div', null, h('h2', null, 'Drop a 3D model here'),
-    h('p', { class: 'muted' }, '.glb · .gltf · .obj (with its .mtl and textures) · .stl · .vox · .png — or a folder or .zip of them'),
+    h('p', { class: 'muted' }, '.glb · .gltf · .vrm · .obj (with its .mtl and textures) · .stl · .vox · .png — or a folder or .zip of them'),
     h('p', { style: { marginTop: '14px' } }, button('Choose files…', { kind: 'primary', onclick: async () => openModelFiles(await pickFiles()) })));
   else msgNode = h('div', null, h('h2', null, 'That model could not be opened'), h('p', { class: 'muted' }, st.error),
     h('p', { style: { marginTop: '14px' } }, button('Choose another…', { onclick: async () => openModelFiles(await pickFiles()) })));

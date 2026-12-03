@@ -39,6 +39,10 @@ CONTENT_TYPES = {
     ".json": "application/json",
 }
 PAGES = {"home": "home.html", "model": "studio.html", "art": "art.html"}
+SAMPLES = (
+    ("mannequin.glb", "Mannequin", "A figure with a skeleton: try the Pose tab"),
+    ("skull.obj", "Skull", "A textured model"),
+)
 PREFIX = {"model": "m", "art": "a"}
 
 
@@ -93,6 +97,7 @@ class App:
         self.open: dict[str, OpenStudio] = {}
         self._lock = threading.Lock()
         self._next = 1
+        self.quit: Callable[[], None] | None = None  # set by `serve`: stops the server (the page's Quit)
 
     # -- studios ---------------------------------------------------------------------------------
     def add(self, kind: str, session: Any) -> str:
@@ -157,6 +162,22 @@ class App:
         with self._lock:
             self.open.pop(sid, None)
 
+    # -- samples ---------------------------------------------------------------------------------
+    def samples(self) -> list[dict[str, str]]:
+        """The models that ship next to the code (a download of the repository has them; a bare
+        `pip install` does not)."""
+        folder = Path(str(resources.files("schemgen"))).parent / "samples"
+        return [
+            {"name": name, "label": label, "about": about}
+            for name, label, about in SAMPLES
+            if (folder / name).is_file()
+        ]
+
+    def open_sample(self, name: str) -> str:
+        if name not in [s["name"] for s in self.samples()]:
+            raise FileNotFoundError("That sample is not here.")
+        return self.new_model(Path(str(resources.files("schemgen"))).parent / "samples" / name)
+
     # -- home ------------------------------------------------------------------------------------
     def home(self) -> dict[str, Any]:
         from ..pipeline import default_schematics_dir
@@ -182,6 +203,8 @@ class App:
             "has_config": user_config_path().exists(),
             "install_dir": str(Path(install).expanduser() if install else default_schematics_dir()),
             "out_dir": str(Path("out").resolve()),
+            "samples": self.samples(),
+            "can_quit": self.quit is not None,
         }
 
 
@@ -399,6 +422,13 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "studio/close":
             app.close(str(body.get("id") or ""))
             self._json({"ok": True})
+        elif route == "sample":
+            self._json({"ok": True, "url": app.path(app.open_sample(str(body.get("name") or "")))})
+        elif route == "quit":
+            if app.quit is None:
+                raise ValueError("This copy of Schem Gen cannot be closed from the page.")
+            self._json({"ok": True})
+            threading.Timer(0.3, app.quit).start()  # after this reply has gone out
         elif route == "reveal":  # only the places the app itself writes to
             from ..studio import projects_dir
 
@@ -516,12 +546,15 @@ def serve(
     """Run the app until Ctrl-C, opening `start` (the home screen or a studio) in the browser."""
     server = bind(app, port, default_port)
     url = f"http://127.0.0.1:{server.server_address[1]}{start}"
+    app.quit = server.shutdown
     print(f"Schem Gen is running at {url}")
-    print("Leave this window open while you work; press Ctrl-C here to stop.")
+    print("Leave this window open while you work. To stop: close it, press Ctrl-C here,")
+    print("or choose Quit in the menu at the top right of the home page.", flush=True)
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
+        print("\nSchem Gen has quit. You can close this window.", flush=True)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:

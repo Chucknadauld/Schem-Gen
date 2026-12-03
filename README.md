@@ -10,8 +10,11 @@ for large builds (hundreds of blocks per axis, millions of voxels). Targets Mine
 
 ![The sample skull converted at 120 blocks long](docs/img/skull.png)
 
-- **`schemgen`**: the app, in your browser. Drop a model in and tweak it live in 3D (size,
-  colours, which blocks), or design text and picture walls; save projects, export in any format.
+- **The app**, in your browser: drop a model in and tweak it live in 3D (size, colours, which
+  blocks), put it in a **pose**, or design text and picture walls; save projects, export in any format.
+- **Poses**: bend a figure before it becomes blocks. 43 ready-made poses (kneeling, sitting,
+  running, laying down…), or drag the joints yourself. Works on rigged models and, after you
+  place a few joints, on plain ones.
 - **`schemgen convert`**: model → schematic, 3D viewer, previews and a materials list in one command.
 - **`schemgen art`**: flat text and picture builds (walls, floors, ceilings) in any of 106 bundled fonts.
 - **Palettes**: build only from the blocks you have; presets, globs, your chest stock, or a
@@ -20,11 +23,57 @@ for large builds (hundreds of blocks per axis, millions of voxels). Targets Mine
 
 ![Text built from gold blocks with a black concrete outline](docs/img/art.png)
 
-**New here? Read [USAGE.md](USAGE.md)**, a one-page guide to the app, the workflow and every flag.
+## Get it running (no terminal needed)
 
-## Install
+You do not need to know Python or the command line. Schem Gen sets itself up the first time
+you start it (it downloads about 150 MB once; after that it starts in a second and works offline).
 
-Needs Python 3.11 or newer.
+1. **[Download Schem Gen](https://github.com/Chucknadauld/Schem-Gen/archive/refs/heads/main.zip)**
+   and unzip it. Put the folder somewhere it can stay, such as Documents.
+2. Open the folder and double-click the start file for your computer:
+
+   | | |
+   |---|---|
+   | **Windows** | `Start Schem Gen.bat`. Windows may ask before running a downloaded file: on “Windows protected your PC” click **More info**, then **Run anyway**; on a security warning click **Run**. |
+   | **Mac** | `Start Schem Gen.command`. The first time, macOS refuses to open a file it did not come with: open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to its name (on macOS 14 and older: right-click the file, choose **Open**, then **Open**). |
+   | **Linux** | run `./start-schem-gen.sh` |
+
+3. A window with some text opens and stays open: that is Schem Gen running. Your browser then
+   opens the app. Drop a 3D model on the page, or click **Mannequin** under “Try a sample”.
+4. When you are done, choose **Quit Schem Gen** in the **⋯** menu on the home page (or just
+   close the text window).
+
+The first start also puts a **Schem Gen** shortcut on your Desktop (Windows and Mac), so next
+time you can start it from there. Your builds are saved in `Documents/Schem Gen/out`, one folder
+per build; the Export screen has a button that opens it and can copy the schematic straight
+into Minecraft's `schematics` folder.
+
+**Mac shortcut that skips the security question**: open the Terminal app, paste this line and
+press Return. It downloads Schem Gen into `~/Schem-Gen` and starts it; the same line updates it later.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Chucknadauld/Schem-Gen/main/install.sh | sh
+```
+
+**Updating**: download the ZIP again and replace the old folder. Your saved projects, palettes
+and poses live in a separate folder (`.schemgen` in your home folder) and are kept.
+
+**Something not working?** The text window says what went wrong; copy what it shows into an
+[issue](https://github.com/Chucknadauld/Schem-Gen/issues). To remove Schem Gen, delete its
+folder (everything it downloaded is inside it) and, if you like, `Documents/Schem Gen` and `.schemgen`.
+
+## Where to get models
+
+Schem Gen opens `.glb`, `.gltf`, `.vrm`, `.obj`, `.stl`, `.vox` and pictures. Good places to look:
+[Sketchfab](https://sketchfab.com) (tick *Downloadable*; add *Rigged* if you want to pose it),
+[Mixamo](https://www.mixamo.com) and [VRoid Hub](https://hub.vroid.com) for rigged characters,
+[Thingiverse](https://www.thingiverse.com) and [Printables](https://www.printables.com) for
+statues (STL files: tick “Stand it up” on the Shape tab). Check each model's licence before
+you share a build made from it.
+
+## For terminal users
+
+Needs Python 3.11 or newer, or [uv](https://docs.astral.sh/uv/) (which fetches Python itself).
 
 ```sh
 git clone https://github.com/Chucknadauld/Schem-Gen.git
@@ -39,18 +88,42 @@ Try it:
 
 ```sh
 uv run schemgen                               # the app: drop samples/skull.obj onto the page
-uv run schemgen studio samples/skull.obj      # or open it straight in the studio
+uv run schemgen studio samples/mannequin.glb  # or open a model straight in the studio
 uv run schemgen convert samples/skull.obj -o out/skull --render all --report --open
+uv run schemgen convert samples/mannequin.glb -o out/kneel --pose kneeling --size 120
 ```
 
 ## The app
 
 `schemgen` serves a local page (nothing leaves your computer) with a home screen and two studios.
 The **model studio** shows the build exactly as Minecraft will draw it and re-matches the blocks
-as you change things: Shape (size, rotation, hollow), Colour, Blocks (the palette, block by
+as you change things: Shape (size, rotation, hollow), Pose, Colour, Blocks (the palette, block by
 block) and Materials (what to gather, in shulker boxes). The **art studio** does the same for
 text and pictures on walls and floors. Both have undo, saved projects with thumbnails, and an
 export dialog that writes any of the formats and can copy the schematic into Minecraft.
+
+### Posing
+
+![The Pose tab: the sample mannequin in the “hero landing” pose, joints shown as dots](docs/img/pose.jpg)
+
+The **Pose** tab shows the model itself with its joints as dots. Click a ready-made pose, or
+pose by hand: drag a joint to swing the bone that leads to it, drag a hand or a foot and the
+whole arm or leg follows, click a joint for rotation rings. Mirror the pose, copy one side to
+the other, save your own poses for other models, and flip between **Model** and **Blocks** to
+see how it comes out. The figure keeps its scale: a statue that is 120 blocks tall standing is
+120 blocks long laying down.
+
+- **Rigged models** (a `.glb`, `.gltf` or `.vrm` with a skeleton: Mixamo, VRoid, Sketchfab's
+  “rigged” filter) can be posed straight away.
+- **Plain models** (STL, OBJ, most statues) need a skeleton first: *Add a skeleton* shows
+  sixteen dots that you drag onto the hips, knees, elbows and so on, and Schem Gen works out
+  which part of the model follows which joint. This works best on a figure standing with its
+  arms and legs apart; parts that are fused together in the model stay fused.
+- `samples/mannequin.glb` is a simple posable figure to try it on.
+
+A pose is a small JSON file (`schemgen/poses/*.pose.json`; yours are in `~/.schemgen/poses/`)
+written for “a person”, so the same file fits any humanoid skeleton. On the command line:
+`schemgen convert model.glb --pose kneeling`, `schemgen pose list`.
 
 ## CLI
 
@@ -89,7 +162,7 @@ open it in the studio), `png/iso.png`/`top.png`/…, `slices/`, `report.json` an
 files; without `-o` the folder is named after the model. `render`, `report` and `view` on an
 existing schematic write next to it in the same way.
 
-Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`, `.png`/`.jpg`
+Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`/`.vrm`, `.png`/`.jpg`
 (pixel-art plane, `--image-axis vertical|flat`). Outputs by extension: `.litematic`
 (Litematica/FAWE), `.schem` (Sponge v2, `--schem-version 3`), `.json` (indexed or
 `--json-variant uncompressed`), `.npz` (schemgen block grid). `--no-gzip` writes plain NBT
@@ -241,7 +314,11 @@ same way on meshes: `--pre script=my_pre.py` calls `apply(mesh, ctx) -> Mesh`.
 ./setup.sh                   # uv sync --group dev + tests
 uv run pytest -q
 uv run ruff check . && uv run mypy schemgen
+uv run python tools/make_mannequin.py    # rebuild samples/mannequin.glb
 ```
+
+Every push runs the tests on Linux, macOS and Windows, and starts the double-click launchers on
+clean machines ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 [docs/differences-from-objtoschematic.md](docs/differences-from-objtoschematic.md) lists where
 Schem Gen deliberately differs from ObjToSchematic v1. `./setup.sh --reference` clones the
@@ -253,4 +330,5 @@ needed to use or test Schem Gen.
 BSD 3-Clause, see [LICENSE](LICENSE). The algorithms, the vanilla atlas, the v1 palettes and the
 skull sample come from [ObjToSchematic](https://github.com/LucasDower/ObjToSchematic) by Lucas
 Dower (BSD 3-Clause). Bundled fonts are from Google Fonts (OFL / Apache 2.0) and the app and viewer
-use [three.js](https://threejs.org) (MIT), bundled. Not affiliated with Mojang or Microsoft.
+use [three.js](https://threejs.org) (MIT), bundled. The mannequin sample is generated by
+`tools/make_mannequin.py`. Not affiliated with Mojang or Microsoft.

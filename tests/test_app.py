@@ -319,3 +319,25 @@ def test_cli_studio_opens_saved_designs_too(tmp_path, monkeypatch):
     opened.clear()
     assert cli.main(["art-studio", "Fresh words", "--no-open"]) == 0
     assert opened["text"] == "Fresh words" and opened["project"] is None
+
+
+def test_samples_and_quit_from_the_home_page():
+    app = App(load_config=_base)
+    c = Client(app)
+    try:
+        home = c.json("/api/home")
+        assert [s["name"] for s in home["samples"]] == ["mannequin.glb", "skull.obj"]
+        assert home["can_quit"] is False  # nothing to stop until `serve` runs it
+        assert c.post("/api/quit")["status"] == 400
+        r = c.post("/api/sample", {"name": "mannequin.glb"})
+        assert r["ok"] and r["url"].startswith("/m/")
+        sid = r["url"].split("/")[2]
+        assert app.open[sid].session.model.name == "mannequin.glb"
+        assert c.post("/api/sample", {"name": "../pyproject.toml"})["status"] == 404
+        stopped = threading.Event()
+        app.quit = stopped.set
+        assert c.json("/api/home")["can_quit"] is True
+        assert c.post("/api/quit") == {"ok": True}
+        assert stopped.wait(5)
+    finally:
+        c.close()

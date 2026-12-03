@@ -76,6 +76,7 @@ def load_gltf(path: str | Path) -> Mesh:
         warnings.append(
             f"could not read this model's skeleton ({type(exc).__name__}: {exc}); it cannot be posed"
         )
+    unmatched = 0
     all_joints: list[np.ndarray[Any, Any]] = []
     all_weights: list[np.ndarray[Any, Any]] = []
     all_verts: list[F32] = []
@@ -98,6 +99,8 @@ def load_gltf(path: str | Path) -> Mesh:
             all_joints.append(part.joints)
             all_weights.append(part.weights)
         else:
+            if skinned is not None:
+                unmatched += 1
             v = (v @ transform[:3, :3].T) + transform[:3, 3]
             all_joints.append(np.zeros((len(v), 4), dtype=np.int32))
             all_weights.append(np.zeros((len(v), 4), dtype=np.float32))
@@ -120,6 +123,11 @@ def load_gltf(path: str | Path) -> Mesh:
         weights = np.concatenate(all_weights)
         if weights.any():
             rig = Rig(skinned[0], np.concatenate(all_joints), weights, source="file")
+            if unmatched:
+                warnings.append(
+                    f"{unmatched} part(s) of this model could not be matched to its skeleton; "
+                    "they stay where they are when it is posed"
+                )
     return Mesh(
         verts=verts,
         tris=tris,

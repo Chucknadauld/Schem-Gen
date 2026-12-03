@@ -9,11 +9,12 @@ const veil = h('div', { class: 'dropveil' }, 'Drop to open this model');
 const drop = h('button', { class: 'card start drop', type: 'button', onclick: async () => openModel(await pickFiles()) },
   h('h2', null, icon('cube'), 'Turn a 3D model into blocks'),
   h('p', null, 'Drop a model anywhere on this page, or click to choose one. You get a live 3D preview to size, recolour and pick blocks for, then a schematic.'),
-  h('div', { class: 'cta' }, h('span', { class: 'btn primary lg' }, 'Choose a model…'), h('span', { class: 'faint' }, '.glb · .gltf · .obj · .stl · .vox · .png · folder or .zip')));
+  h('div', { class: 'cta' }, h('span', { class: 'btn primary lg' }, 'Choose a model…'), h('span', { class: 'faint' }, '.glb · .gltf · .vrm · .obj · .stl · .vox · .png · folder or .zip')));
 const art = h('button', { class: 'card start', type: 'button', onclick: () => go(api('/api/new', { kind: 'art' })) },
   h('h2', null, icon('text'), 'Text or a picture on a wall'),
   h('p', null, 'Words in any of the bundled fonts, or a picture, as a flat wall, floor or ceiling piece.'),
   h('div', { class: 'cta' }, h('span', { class: 'btn lg' }, 'New design')));
+const sampleBox = h('div', { class: 'samples' });
 const search = h('input', { type: 'search', placeholder: 'Find a project…', style: { width: '200px' }, oninput: () => { query = search.value.trim().toLowerCase(); drawProjects(); } });
 const chips = h('div', { class: 'row' });
 const chipBtns = [['all', 'All'], ['model', 'Models'], ['art', 'Text & pictures']].map(([v, l]) => {
@@ -25,9 +26,12 @@ document.body.append(
     button('', { kind: 'ghost', cls: 'icon', ic: 'more', tip: 'Folders and help', onclick: e => menu(e.currentTarget, [
       { label: 'Show the exports folder', ic: 'folder', run: () => api('/api/reveal', { what: 'out' }).catch(fail) },
       { label: 'Show the saved projects folder', ic: 'folder', run: () => api('/api/reveal', { what: 'projects' }).catch(fail) },
+      home && home.can_quit ? '-' : null,
+      home && home.can_quit ? { label: 'Quit Schem Gen', ic: 'x', danger: true, run: quit } : null,
     ]) })),
   h('div', { class: 'home' },
     h('div', { class: 'hero' }, drop, art),
+    sampleBox,
     openBox,
     h('div', { class: 'sectionh' }, h('h2', null, 'Your projects'), projCount, h('span', { class: 'grow' }), chips, search),
     projBox, foot),
@@ -45,6 +49,20 @@ async function openModel(files) {
 }
 pageDrop(veil, openModel);
 
+async function quit() {
+  const unsaved = home.studios.filter(s => !s.project).length;
+  if (!(await ask({ title: 'Quit Schem Gen?', message: unsaved ? `${unsaved} open studio${unsaved === 1 ? ' has' : 's have'} not been saved. Their settings will be lost.` : 'Saved projects and exports stay where they are.', ok: 'Quit', danger: !!unsaved }))) return;
+  try { await api('/api/quit', {}); } catch (e) { return fail(e); }
+  clearInterval(timer);
+  document.body.replaceChildren(h('div', { class: 'home' }, h('div', { class: 'emptybox', style: { marginTop: '18vh' } },
+    h('h2', null, 'Schem Gen has quit'), h('p', { class: 'muted' }, 'You can close this tab. Start Schem Gen again whenever you like: your projects are kept.'))));
+}
+function drawSamples() {
+  clear(sampleBox);
+  if (!home.samples.length || home.projects.length > 2) return;   // for a first visit
+  sampleBox.append(h('span', { class: 'muted' }, 'No model at hand? Try a sample:'),
+    ...home.samples.map(s => h('button', { class: 'btn sm', type: 'button', tip: s.about, onclick: () => go(api('/api/sample', { name: s.name })) }, s.label)));
+}
 function drawOpen() {
   clear(openBox);
   const list = home.studios;
@@ -114,12 +132,12 @@ async function refresh() {
   try { data = await api('/api/home'); } catch (e) { if (!home) fail(e); return; }
   const key = JSON.stringify(data); if (key === lastKey) return; lastKey = key;
   home = data;
-  drawOpen(); drawProjects();
+  drawSamples(); drawOpen(); drawProjects();
   clear(foot).append(h('span', null, 'Exports go to ', h('code', null, home.out_dir)), h('span', null, 'Schematics are copied to ', h('code', null, home.install_dir)),
     h('span', null, home.has_config ? ['Your settings: ', h('code', null, home.config_path)] : ['No settings file yet: run ', h('code', null, 'schemgen config init')]),
     h('span', null, `Schem Gen ${home.version}`));
 }
 await refresh();
 if (new URLSearchParams(location.search).get('closed')) { toast('That studio is closed. Saved projects are below.'); history.replaceState(null, '', '/'); }
-setInterval(() => { if (!document.hidden) refresh(); }, 2500);
+const timer = setInterval(() => { if (!document.hidden) refresh(); }, 2500);
 addEventListener('focus', refresh);

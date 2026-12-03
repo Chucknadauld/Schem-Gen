@@ -5,14 +5,19 @@ scripted runs. Both make the same things and share your palettes and settings.
 
 ## The app
 
+Double-click **Start Schem Gen** (`.bat` on Windows, `.command` on a Mac; see the README), or in
+a terminal:
+
 ```sh
 uv run schemgen
 ```
 
-Opens the home screen in your browser. Leave the terminal open while you work; Ctrl-C stops it.
+Opens the home screen in your browser. Leave the text window open while you work; **Quit Schem
+Gen** in the home screen's ⋯ menu (or Ctrl-C, or closing the window) stops it.
 
-- **Turn a 3D model into blocks**: drop a `.glb`, `.gltf`, `.obj` (with its `.mtl` and textures),
-  `.stl`, `.vox` or `.png` anywhere on the page, or a folder or `.zip` of them. It opens in a studio.
+- **Turn a 3D model into blocks**: drop a `.glb`, `.gltf`, `.vrm`, `.obj` (with its `.mtl` and
+  textures), `.stl`, `.vox` or `.png` anywhere on the page, or a folder or `.zip` of them. It opens
+  in a studio. No model at hand? **Try a sample** opens the bundled mannequin or skull.
 - **Text or a picture on a wall**: starts a flat design (see [Art](#art--text-and-pictures-on-a-wall-or-floor)).
 - **Your projects**: everything you saved or exported, with a picture. Click to reopen; the ⋯ on a
   card renames, duplicates or deletes it. **Open now** lists studios that are still running, so
@@ -31,11 +36,12 @@ view: camera buttons (3D, Front, Back, Left, Right, Top, Bottom, fit), a **Layer
 cuts the build open, the ground **Grid** (bold line every 16 blocks by default, one chunk) and
 **Textures** (off shows flat average colours, for judging the colour match).
 
-The panel on the right has four tabs:
+The panel on the right has five tabs:
 
 | tab | what is there |
 |---|---|
 | **Shape** | Size and which side it measures, "find the best size near this", each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
+| **Pose** | Bend the model at its joints (see [Posing](#posing)): ready-made poses, dragging joints, rotation rings, mirroring, your own saved poses; adding a skeleton to a model that has none. |
 | **Colour** | Brightness, contrast, saturation, gamma, auto levels; colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
 | **Blocks** | The palette: pick a ready-made one, then click blocks on or off (right-click selects one without changing it). Search, filter by family, sort by colour. For the selected block, a "use it less / more" slider (the per-block bias). The ⋯ saves the palette, pastes a list of block names, or copies it. Below: calm textures (smoothness), falling blocks, fewest of a kind, and advanced matching. |
 | **Materials** | What to gather, in shulker boxes, stacks and blocks, with a search and "copy list". Hover a row for Less / More / ✕ (take that block out of the palette). With a stock palette each row shows how many you own. Notes about the build (stock swaps, falling blocks) appear at the top. |
@@ -52,10 +58,65 @@ in the ⋯ menu. **Undo / redo** (⌘Z / ⇧⌘Z) cover every change.
 - Drop another model on a studio to swap the model and keep your colour and block settings.
 - Press `?` for all the keys.
 
+### Posing
+
+On the **Pose** tab the view shows the model itself (not the blocks) with its joints as dots:
+red on the figure's own left, blue on its right. **Model / Blocks** under the view flips to the
+block build and back.
+
+- **Ready-made poses**: click one. They are fitted to whatever skeleton the model has, so the
+  same pose works on any humanoid figure. `standing`, `kneeling`, `sitting`, `running`,
+  `jumping`, `laying-on-back`, `leaning`… (`schemgen pose list` prints them all).
+- **By hand**: drag a joint to swing the bone that leads to it. Drag a hand or a foot and the
+  whole arm or leg bends to follow (hold Shift to move only the last bone). Click a joint for
+  rotation rings; click empty space (or Esc) to let go. **Straighten** resets one joint,
+  **Clear pose** all of them.
+- **Mirror** flips the whole pose; **Left → right** / **Right → left** copy one side to the
+  other; **Move both sides together** mirrors as you drag.
+- **Save this pose…** keeps it under *Your poses* for every model (`~/.schemgen/poses/`).
+- **Keep the character's size** (on by default): “Size” keeps measuring the model as it came, so
+  a figure that sits or lies down stays the same scale. Off stretches the posed shape to the size.
+- Every change can be undone (⌘Z), and the pose is saved with the project.
+
+**A model without a skeleton** (STL, OBJ, most statues and scans): *Add a skeleton* puts sixteen
+dots on the model. Drag each onto its joint (hover a dot for its name; the other side follows,
+mirrored; a dragged dot lands in the middle of the part under the pointer), check from the side,
+then *Build the skeleton*. *Swap left and right* is for a figure that faces away in the Front
+view. Schem Gen then works out which part of the model follows which joint by measuring
+distances through the body, so a hand resting by the hip still moves with the arm. Limits: parts
+that touch in the model are joined (an arm pressed against the body will drag some of the body
+along), and a figure that is already in a strong pose can only be moved so far before it looks
+wrong. A figure standing with arms and legs apart works best.
+
+**Pose files** are small JSON files, written for “a person” rather than for one model:
+
+```json
+{ "format": "schemgen-pose", "version": 1, "name": "kneeling", "label": "Kneeling",
+  "group": "Ground", "base": "standing",
+  "bones": {
+    "right_upper_leg": [-0.08, -0.05, 1],
+    "right_lower_leg": [0, -1, 0.02],
+    "left_upper_leg": [0.08, -1, 0.05],
+    "left_lower_leg": [0, -0.05, -1],
+    "upper_arm": [0.15, -0.98, 0.05],
+    "head": {"dir": [0, 1, 0], "fwd": [0, 0, 1]} } }
+```
+
+Each entry says where a body part points, in the figure's own frame: +X is its left, +Y up, +Z
+the way it faces. An arm points from shoulder to elbow, a leg from hip to knee, the spine
+upward. A name without `left_`/`right_` means both sides, mirrored. `fwd` adds where the part's
+front faces (to turn a head or twist the hips); `{"quat": [x, y, z, w]}` is an exact rotation
+(what the editor saves). Parts that are not listed follow their parent; `"base"` starts from
+another pose and `"head": null` un-lists a part of it. Body parts: `hips`, `spine`, `chest`,
+`upper_chest`, `neck`, `head`, and per side `shoulder`, `upper_arm`, `lower_arm`, `hand`,
+`upper_leg`, `lower_leg`, `foot`, `toes`. The stock poses are in `schemgen/poses/`; a file in
+`~/.schemgen/poses/` with the same name replaces a stock one.
+
 ### Saved things live in `~/.schemgen/`
 
 `projects/` (saved projects and their pictures), `palettes/` (your palettes, usable as
-`--palette NAME`), `models/` (models you dropped in), `fonts/`, `images/`, and `config.yaml`.
+`--palette NAME`), `poses/` (your poses, usable as `--pose NAME`), `models/` (models you
+dropped in), `fonts/`, `images/`, and `config.yaml`.
 
 ## The command line
 
@@ -63,7 +124,7 @@ in the ⋯ menu. **Undo / redo** (⌘Z / ⇧⌘Z) cover every change.
 uv run schemgen convert MODEL -o out/NAME --size 250 --palette survival-cheap --hollow --render all --report --install
 ```
 
-`MODEL` is a `.obj`, `.stl`, `.glb`/`.gltf`, `.png`/`.jpg` (pixel art) or `.vox`. Everything the
+`MODEL` is a `.obj`, `.stl`, `.glb`/`.gltf`/`.vrm`, `.png`/`.jpg` (pixel art) or `.vox`. Everything the
 run produces goes into **one folder, `out/NAME/`**:
 
 | file | what it is |
@@ -100,6 +161,12 @@ options with examples.
 
 **The model**
 - `--rotate X,Y,Z` — degrees around each axis. `--swap-yz` — stand up a Z-up model. `--mirror x|y|z`.
+- `--pose NAME|file.pose.json` — put a model that has a skeleton (a rigged `.glb`/`.vrm`, or a project
+  whose skeleton you placed in the studio) in a pose before it becomes blocks. `schemgen pose list`
+  shows the names, `schemgen pose show NAME` prints one, `schemgen pose path` is where yours are kept.
+  In a project file: `preprocess: [{pose: kneeling}]`. The pose always applies to the model as
+  imported, before turning or mirroring; `size` keeps meaning the unposed model's size
+  (`{pose: {pose: kneeling, keep_scale: false}}` to fit the posed shape instead).
 - `--pre STEP` — any other mesh step, repeatable, in order: `scale=2`, `translate=0,10,0`, `center`,
   `drop_to_floor`, `decimate=target_tris=200000`, `script=file.py` (also `swap_yz`, `rotate=rx,ry,rz`, `mirror=x`).
 
