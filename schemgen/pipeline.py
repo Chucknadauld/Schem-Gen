@@ -182,7 +182,21 @@ def stage_block_modifiers(bg: BlockGrid, config: Config, atlas: Atlas, palette: 
         from .stock import limit_to_stock
 
         bg = limit_to_stock(bg, atlas, palette, assign_settings(config))
+        # the stock step spreads extra blocks onto other types, which can leave a few of a kind:
+        # merge those again (merge_rare only merges into blocks with stock to spare)
+        rare = [m for m in config.block_modifiers if _modifier_name(m) == "merge_rare"]
+        if rare:
+            bg = apply_block_modifiers(bg, rare, ctx)
     return bg
+
+
+def _modifier_name(mod: Any) -> str | None:
+    from .modifiers import normalise_modifier
+
+    try:
+        return normalise_modifier(mod)[0]
+    except (TypeError, ValueError):
+        return None
 
 
 def export_options(config: Config) -> dict[str, Any]:
@@ -374,6 +388,10 @@ def _palette_signature(config: Config) -> Any:
         return None
 
 
+# bump when assignment / block-modifier behaviour changes so old block caches are not reused
+BLOCKS_VERSION = 2  # 2: merge_rare runs again after stock limits
+
+
 def block_cache_key(config: Config) -> str:
     d = config.to_dict()
     payload = {
@@ -381,6 +399,7 @@ def block_cache_key(config: Config) -> str:
         "assign": d["assign"],
         "palette_file": _palette_signature(config),
         "block_modifiers": d["block_modifiers"],
+        "blocks_version": BLOCKS_VERSION,
     }
     return hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 

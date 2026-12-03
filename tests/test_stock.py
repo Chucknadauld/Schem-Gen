@@ -114,3 +114,46 @@ def test_pipeline_applies_stock(atlas, tmp_path):
     out = stage_block_modifiers(bg, cfg, atlas, pal)
     assert _counts(out)[WHITE] == 2
     assert np.count_nonzero(out.blocks) == 8
+
+
+def test_min_per_block_still_holds_after_stock_limits(atlas):
+    """The stock step spreads extra blocks onto other types; merge_rare runs again afterwards
+    (only into blocks with stock to spare), so no type ends up under min_count or over stock."""
+    from schemgen.config import Config
+    from schemgen.pipeline import stage_block_modifiers
+
+    white = atlas.colours[atlas.index[WHITE]]
+    snow = atlas.colours[atlas.index[SNOW]]
+    g = grid_from([[x, 0, 0] for x in range(50)], [list(white)] * 20 + [list(snow)] * 30)
+    pal = Palette("p", [WHITE, WOOL, SNOW], stock={WHITE: 18, WOOL: 100, SNOW: 100})
+    cfg = Config()
+    cfg.assign.smoothness = 0.0
+    cfg.block_modifiers = [{"merge_rare": {"min_count": 5}}]
+    s = AssignSettings(smoothness=0.0)
+    bg = assign_blocks(g, atlas, pal, s)
+    assert min(_counts(limit_to_stock(bg, atlas, pal, s)).values()) < 5  # the stock step alone leaves 2
+    c = _counts(stage_block_modifiers(bg, cfg, atlas, pal))
+    assert min(c.values()) >= 5 and c[WHITE] <= 18 and sum(c.values()) == 50
+
+
+def test_merge_rare_respects_stock_and_counts_log_variants_together(atlas):
+    from schemgen.modifiers import ModifierContext, apply_block_modifiers
+
+    log, side = "minecraft:oak_log", "minecraft:oak_log_horizontal"
+    cols = [atlas.colours[atlas.index[n]] for n in (WHITE, WOOL, log, side)]
+    g = grid_from([[x, 0, 0] for x in range(19)], [list(cols[0])] * 10 + [list(cols[1])] * 3
+                  + [list(cols[2])] * 3 + [list(cols[3])] * 3)  # fmt: skip
+    pal = Palette("p", [WHITE, WOOL, log, side], stock={WHITE: 11})
+    s = AssignSettings(smoothness=0.0, contextual_averaging=False)
+    bg = assign_blocks(g, atlas, pal, s)
+    # same colour, so assignment picks one of the pair: turn 3 of them into the other by hand
+    one, other = sorted(n for n in bg.palette if n in (log, side)), ({log, side} - set(bg.palette)).pop()
+    bg.palette.append(other)
+    cells = np.argwhere(bg.blocks == bg.palette.index(one[0]))[:3]
+    bg.blocks[tuple(cells.T)] = len(bg.palette) - 1
+    assert _counts(bg) == {WHITE: 10, WOOL: 3, log: 3, side: 3}
+    ctx = ModifierContext(atlas=atlas, palette=pal)
+    c = _counts(apply_block_modifiers(bg, ["merge_rare:min_count=5"], ctx))
+    # 3 wool can't go into white concrete (only 1 spare in stock), so it joins the logs instead;
+    # the logs count as one item of 6 and stay
+    assert c[WHITE] == 10 and WOOL not in c and c[log] + c[side] == 9

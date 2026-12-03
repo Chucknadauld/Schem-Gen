@@ -131,22 +131,40 @@ def restrict(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
 
 
 def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
-    """`merge_rare {min_count: N}` — block types used fewer than N times are re-assigned to the
-    nearest remaining type (rarest first), until every remaining type has >= N blocks."""
+    """`merge_rare {min_count: N}` — items used fewer than N times are re-assigned to the nearest
+    remaining block (rarest first) until every remaining item has >= N blocks. A block and its
+    `_horizontal` variant count as one item (one thing to carry). With a stock palette a block
+    only merges into one you own enough of; an item with nowhere to go stays as it is."""
+    from ...stock import stock_item
+
     atlas = _atlas_of(ctx)
     min_count = int(params.get("min_count", params.get("value", 100)))
+    pal = getattr(ctx, "palette", None)
+    stock = {namespace_block(k): int(v) for k, v in (getattr(pal, "stock", None) or {}).items()}
     grid = bg
+    stuck: set[str] = set()
     while True:
         counts = grid.counts()  # sorted desc
-        if len(counts) <= 1:
+        used: dict[str, int] = {}
+        for n, c in counts:
+            used[stock_item(n)] = used.get(stock_item(n), 0) + c
+        if len(used) <= 1:
             return grid
-        name, count = counts[-1]
-        if count >= min_count:
+        rare = sorted((c, it) for it, c in used.items() if c < min_count and it not in stuck)
+        if not rare:
             return grid
-        remaining = [n for n, _ in counts[:-1]]
-        target = _nearest_by_atlas_colour(atlas, [name], remaining)[name]
-        idx = grid.palette.index(name)
-        grid = _remap_palette(grid, {idx: target})
+        count, item = rare[0]
+        candidates = [
+            n
+            for n, _ in counts
+            if stock_item(n) != item and used[stock_item(n)] + count <= stock.get(stock_item(n), 1 << 62)
+        ]
+        if not candidates:
+            stuck.add(item)
+            continue
+        names = [n for n, _ in counts if stock_item(n) == item]
+        nearest = _nearest_by_atlas_colour(atlas, names, candidates)
+        grid = _remap_palette(grid, {grid.palette.index(n): nearest[n] for n in names})
 
 
 def strip_unsupported(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
