@@ -28,7 +28,8 @@ for large builds (hundreds of blocks per axis, millions of voxels). Targets Mine
 You do not need to know Python or the command line. Schem Gen sets itself up the first time
 you start it (it downloads about 150 MB once; after that it starts in a second and works offline).
 
-1. **[Download Schem Gen](https://github.com/Chucknadauld/Schem-Gen/archive/refs/heads/main.zip)**
+1. **[Download Schem Gen](https://github.com/Chucknadauld/Schem-Gen/releases/latest/download/Schem-Gen.zip)**
+   (the newest version; older ones are on the [Releases page](https://github.com/Chucknadauld/Schem-Gen/releases))
    and unzip it. Put the folder somewhere it can stay, such as Documents.
 2. Open the folder and double-click the start file for your computer:
 
@@ -55,7 +56,7 @@ press Return. It downloads Schem Gen into `~/Schem-Gen` and starts it; the same 
 curl -fsSL https://raw.githubusercontent.com/Chucknadauld/Schem-Gen/main/install.sh | sh
 ```
 
-**Updating**: download the ZIP again and replace the old folder. Your saved projects, palettes
+**Updating**: download the newest release with the same link and replace the old folder. Your saved projects, palettes
 and poses live in a separate folder (`.schemgen` in your home folder) and are kept.
 
 **Something not working?** The text window says what went wrong; copy what it shows into an
@@ -319,6 +320,12 @@ uv run python tools/make_mannequin.py    # rebuild samples/mannequin.glb
 
 Every push runs the tests on Linux, macOS and Windows, and starts the double-click launchers on
 clean machines ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+
+To publish a new version: set `version` in `pyproject.toml` (and `__version__` in
+`schemgen/__init__.py`), commit, then `git tag v0.2.0 && git push origin main v0.2.0`. The tag
+builds `Schem-Gen.zip` and puts it on the Releases page
+([.github/workflows/release.yml](.github/workflows/release.yml)); the download link above always
+points at the newest release.
 
 [docs/differences-from-objtoschematic.md](docs/differences-from-objtoschematic.md) lists where
 Schem Gen deliberately differs from ObjToSchematic v1. `./setup.sh --reference` clones the
