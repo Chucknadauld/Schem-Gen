@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --group dev
+      - name: Lint and types
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy schemgen
+      - run: uv run pytest -q
+
+  launcher:
+    # The double-click launchers, on machines where nothing has been set up: they must fetch uv,
+    # Python and the libraries on their own and then run Schem Gen.
+    name: launcher (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      SCHEMGEN_LAUNCH_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start Schem Gen (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          "./Start Schem Gen.command"
+      - name: Start Schem Gen (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call "Start Schem Gen.bat"
