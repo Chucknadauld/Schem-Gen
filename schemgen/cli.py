@@ -523,7 +523,11 @@ def cmd_studio(args: argparse.Namespace) -> int:
         model = Path(cfg.input).expanduser()
     name = project.stem if project is not None and project.parent == projects_dir() else None
     serve(
-        model, cfg, port=args.port, open_browser=False if args.no_open else None, project=name,
+        model,
+        cfg,
+        port=args.port,
+        open_browser=False if args.no_open else None,
+        project=name,
         fresh=project is None,
     )
     return 0
@@ -623,7 +627,6 @@ def cmd_view(args: argparse.Namespace) -> int:
     p = write_viewer(bg, atlas, out, src.stem)
     print(f"{p}: open in a browser ({bg.count:,} blocks)")
     return 0
-
 
 
 # -- art (flat text / picture designs) ------------------------------------------------------------------
@@ -885,7 +888,6 @@ def build_parser() -> argparse.ArgumentParser:
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_studio)
-
 
     p = sub.add_parser("art", help="text in any font and/or a picture → a flat wall or floor design")
     p.add_argument("text", nargs="?", help="the words (use \\n or a quoted newline for several lines)")

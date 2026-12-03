@@ -174,20 +174,26 @@ def stage_assign(grid: VoxelGrid, config: Config, atlas: Atlas, palette: Palette
 
 
 def stage_block_modifiers(bg: BlockGrid, config: Config, atlas: Atlas, palette: Palette) -> BlockGrid:
+    """Block modifiers, then the fix-ups that must hold whatever they did: stock limits, gravity
+    (no sand/powder over air), and min per block again (the fix-ups can leave a few of a kind;
+    merge_rare only merges into blocks with stock to spare and never hangs a gravity block)."""
+    from .gravity import support_falling
+
     ctx = ModifierContext(
         seed=config.seed, base_dir=Path(config.base_dir or "."), atlas=atlas, palette=palette
     )
+    settings = assign_settings(config)
     bg = apply_block_modifiers(bg, config.block_modifiers, ctx)
     if palette.stock:
         from .stock import limit_to_stock
 
-        bg = limit_to_stock(bg, atlas, palette, assign_settings(config))
-        # the stock step spreads extra blocks onto other types, which can leave a few of a kind:
-        # merge those again (merge_rare only merges into blocks with stock to spare)
-        rare = [m for m in config.block_modifiers if _modifier_name(m) == "merge_rare"]
-        if rare:
-            bg = apply_block_modifiers(bg, rare, ctx)
-    return bg
+        bg = limit_to_stock(bg, atlas, palette, settings)
+    bg = support_falling(bg, atlas, palette, settings)
+    rare = [m for m in config.block_modifiers if _modifier_name(m) == "merge_rare"]
+    if rare:
+        bg = apply_block_modifiers(bg, rare, ctx)
+    # always last: no gravity block may end up over air, whatever the steps above did
+    return support_falling(bg, atlas, palette, settings)
 
 
 def _modifier_name(mod: Any) -> str | None:
@@ -389,7 +395,7 @@ def _palette_signature(config: Config) -> Any:
 
 
 # bump when assignment / block-modifier behaviour changes so old block caches are not reused
-BLOCKS_VERSION = 2  # 2: merge_rare runs again after stock limits
+BLOCKS_VERSION = 3  # 2: merge_rare runs again after stock limits; 3: gravity check runs last
 
 
 def block_cache_key(config: Config) -> str:

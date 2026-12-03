@@ -134,7 +134,10 @@ def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
     """`merge_rare {min_count: N}` — items used fewer than N times are re-assigned to the nearest
     remaining block (rarest first) until every remaining item has >= N blocks. A block and its
     `_horizontal` variant count as one item (one thing to carry). With a stock palette a block
-    only merges into one you own enough of; an item with nowhere to go stays as it is."""
+    only merges into one you own enough of; an item with nowhere to go stays as it is. A gravity
+    block (sand, concrete powder, …) is never a target when any merged block has air below."""
+    from ...constants import FALLABLE_BLOCKS
+    from ...gravity import unsupported_mask
     from ...stock import stock_item
 
     atlas = _atlas_of(ctx)
@@ -154,15 +157,19 @@ def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
         if not rare:
             return grid
         count, item = rare[0]
+        names = [n for n, _ in counts if stock_item(n) == item]
+        idx = [grid.palette.index(n) for n in names]
+        hanging = bool((np.isin(grid.blocks, idx) & unsupported_mask(grid.blocks)).any())
         candidates = [
             n
             for n, _ in counts
-            if stock_item(n) != item and used[stock_item(n)] + count <= stock.get(stock_item(n), 1 << 62)
+            if stock_item(n) != item
+            and used[stock_item(n)] + count <= stock.get(stock_item(n), 1 << 62)
+            and not (hanging and n in FALLABLE_BLOCKS)
         ]
         if not candidates:
             stuck.add(item)
             continue
-        names = [n for n, _ in counts if stock_item(n) == item]
         nearest = _nearest_by_atlas_colour(atlas, names, candidates)
         grid = _remap_palette(grid, {grid.palette.index(n): nearest[n] for n in names})
 
