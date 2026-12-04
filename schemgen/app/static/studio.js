@@ -8,6 +8,7 @@ import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName,
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
+let toneNote = null, lastTone = false;
 let uploading = null, msgKey = null, msgNode = null, scanKey = '', shownAnyway = null;
 
 let studio = null, pose = null;
@@ -35,7 +36,7 @@ await createStudio({
     return patch;
   },
   onAdopt: S => { readPalette(S); if (pose) pose.onSettings(S); },
-  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); },
+  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); drawToneNote(); },
   onTab: id => { if (pose) pose.onTab(id); },
   onState,
   onFiles: files => openModelFiles(files),
@@ -141,12 +142,22 @@ function buildColour(pane, s) {
       f.toggle({ key: 'auto_levels', label: 'Auto levels', help: 'Stretches the colours so the darkest becomes black and the lightest white. Good for washed-out models.' }),
     ], { note: 'These change the model’s own colours before blocks are matched to them.' }),
     f.group('Simplify', () => [
+    f.group('Light & shadows', () => [
+      f.toggle({ key: 'light', label: 'Shine a light on it', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
+      f.slider({ key: 'light_azimuth', label: 'Light from', min: -180, max: 180, step: 5, unit: '°', enabled: x => !!x.light,
+        help: '0 = straight from the front (the side the Front view shows). Negative comes from the left, positive from the right, ±180 from behind.' }),
+      f.slider({ key: 'light_elevation', label: 'Light height', min: 0, max: 90, step: 5, unit: '°', enabled: x => !!x.light, help: '0 = level with the model, 90 = straight down from above.' }),
+      f.slider({ key: 'light_strength', label: 'Shadow darkness', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'How dark the side facing away from the light gets. 1 = black.' }),
+      f.slider({ key: 'light_occlusion', label: 'Darken creases', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'Darkens folds, armpits and gaps between parts (ambient occlusion).' }),
+      f.toggle({ key: 'light_shadows', label: 'Cast shadows', enabled: x => !!x.light, help: 'Parts between the light and the surface throw a shadow on it (an arm on the body, hair on the neck).' }),
+    ], { id: 'light', collapsed: false }),
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0,
         help: 'Rounds each colour to this many steps per channel before matching (quantise). Lower gives a flatter, poster look; 0 turns rounding off.' }),
       f.seg({ key: 'dither_mode', label: 'Dithering', options: [['off', 'Off'], ['ordered', 'Pattern'], ['random', 'Random']],
         help: 'Mixes neighbouring blocks so in-between colours look right from a distance.' }),
       f.slider({ key: 'dither_magnitude', label: 'Dither strength', min: 0, max: 64, step: 1, enabled: x => x.dither_mode !== 'off' }),
       f.slider({ key: 'kmeans', label: 'Limit colours', min: 0, max: 64, step: 1, off: 0,
+      toneNote = h('div', { class: 'sub', hidden: true }),
         help: 'Reduces the model to this many colours before matching (k-means). Fewer colours usually means fewer block types. 0 = no limit.' }),
     ]));
 }
@@ -230,6 +241,10 @@ function buildBlocks(pane, s) {
       grid.grid, detail),
     f.group('Matching', () => [
       f.slider({ key: 'smoothness', label: 'Calm textures', min: 0, max: 2, step: 0.01,
+      f.select({ key: 'match', label: 'Match blocks by', options: [['auto', 'Auto'], ['colour', 'Colour'], ['brightness', 'Brightness (two-block look)']],
+        help: 'Colour picks the closest-coloured block. Brightness ranks your blocks from dark to light and gives the darker parts of the model the darker block, so two blocks that look alike (obsidian and crying obsidian) still split the model into shadow and light. Auto uses brightness when the palette has 2 or 3 blocks.' }),
+      f.slider({ key: 'balance', label: 'Dark ↔ light', min: -1, max: 1, step: 0.05, enabled: x => x.match !== 'colour',
+        help: 'Brightness matching only. 0 splits the model evenly; lower uses more of the darker block, higher more of the lighter one.' }),
         help: 'Higher prefers even-looking blocks (concrete, wool) over busy ones (ores, gravel), giving up a little colour accuracy (smoothness). 0 = closest colour, whatever the texture.' }),
       f.select({ key: 'fallable', label: 'Sand, gravel…', help: 'Blocks that fall: sand, gravel, concrete powder, anvils. A block that would land on air is never left hanging unless you choose “Use them anyway”.',
         options: [['replace_falling', 'Swap the ones that would fall'], ['replace_fallable', 'Never use them'], ['do_nothing', 'Use them anyway']] }),
@@ -291,7 +306,16 @@ function pasteBlocks() {
 
 // ---- things that follow the server's state ----------------------------------------------------
 function onState(st) {
+function drawToneNote(tone) {
+  if (tone != null) lastTone = tone;
+  if (!toneNote || !studio.S) return;
+  const S = studio.S, noisy = lastTone && S.dither_mode !== 'off' && +S.dither_magnitude > 12;
+  toneNote.hidden = !noisy;
+  if (noisy) put(toneNote, 'Blocks are matched by brightness here: strong dithering turns skin into speckle. 0–10 keeps it clean. ',
+    button('Use 8', { cls: 'sm', onclick: () => { studio.change({ dither_magnitude: 8 }); studio.form.sync(); drawToneNote(); } }));
+}
   if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
+  drawToneNote(!!st.tone);
   if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';
   const sc = st.scan || { results: [] }, key = JSON.stringify(sc);
   if (scanBtn) scanBtn.disabled = !!sc.running || !!(studio.S && studio.S.unlink) || !st.model_path;

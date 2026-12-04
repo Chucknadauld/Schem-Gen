@@ -168,6 +168,8 @@ def assign_settings(config: Config) -> AssignSettings:
         light_threshold=a.light_threshold,
         colour_space=a.colour_space,
         bias={namespace_block(k): float(v) for k, v in (a.bias or {}).items()},
+        match=a.match,
+        balance=a.balance,
     )
 
 
@@ -420,7 +422,7 @@ def _palette_signature(config: Config) -> Any:
 
 
 # bump when assignment / block-modifier behaviour changes so old block caches are not reused
-BLOCKS_VERSION = 3  # 2: merge_rare runs again after stock limits; 3: gravity check runs last
+BLOCKS_VERSION = 4  # 2: merge_rare after stock; 3: gravity check last; 4: shared made-from stock
 
 
 def block_cache_key(config: Config) -> str:

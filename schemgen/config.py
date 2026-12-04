@@ -50,6 +50,8 @@ class AssignConfig:
     light_threshold: int = 1
     colour_space: str = "rgb"
     bias: dict[str, float] = field(default_factory=dict)  # block → error offset (negative = favour)
+    match: str = "auto"  # colour | brightness | auto (brightness for 2–3 block palettes)
+    balance: float = 0.0  # brightness matching: -1..1, more of the darker / lighter blocks
 
 
 @dataclass
