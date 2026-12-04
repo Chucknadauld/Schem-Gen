@@ -1,0 +1,24 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "runway-strut",
+  "label": "Runway strut",
+  "group": "Bold",
+  "description": "Mid-stride, one foot crossing in front, a hand on the hip.",
+  "order": 3,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [-0.12, 0.99, 0], "fwd": [-0.174, 0.0, 0.985]},
+    "chest": {"dir": [0.08, 1, 0], "fwd": [0.139, 0.0, 0.99]},
+    "head": {"dir": [0, 1, 0], "fwd": [0.0, 0.105, 0.995]},
+    "left_upper_leg": [-0.1, -0.97, 0.2],
+    "left_lower_leg": [-0.02, -0.99, 0.08],
+    "right_upper_leg": [0.03, -0.97, -0.22],
+    "right_lower_leg": [0.04, -0.86, -0.5],
+    "right_foot": [0, -0.95, 0.3],
+    "right_upper_arm": [-0.15, -0.95, 0.25],
+    "right_lower_arm": [-0.05, -0.85, 0.5],
+    "left_upper_arm": [0.55, -0.8, -0.2],
+    "left_lower_arm": [-0.6, -0.7, 0.35]
+  }
+}

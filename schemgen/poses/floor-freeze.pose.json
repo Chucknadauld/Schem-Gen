@@ -1,0 +1,26 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "floor-freeze",
+  "label": "Floor freeze",
+  "group": "Wild",
+  "description": "Low on one bent leg, the other leg out straight, one hand on the floor, one arm flung up.",
+  "order": 3,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [-0.32, 0.89, 0.32], "fwd": [0, -0.34, 0.94]},
+    "spine": [-0.58, 0.68, 0.44],
+    "chest": [-0.58, 0.68, 0.44],
+    "neck": [-0.23, 0.96, 0.17],
+    "head": {"dir": [-0.1, 0.99, 0.08], "fwd": [0.05, -0.08, 1]},
+    "right_upper_leg": [-0.43, 0.29, 0.85],
+    "right_lower_leg": [0, -0.96, -0.28],
+    "left_upper_leg": [0.9, -0.43, 0.05],
+    "left_lower_leg": [0.9, -0.43, 0.05],
+    "left_foot": [0.3, -0.2, 0.93],
+    "right_upper_arm": [-0.2, -0.98, 0.08],
+    "right_lower_arm": [-0.1, -0.99, 0.05],
+    "left_upper_arm": [0.45, 0.88, 0.15],
+    "left_lower_arm": [0.3, 0.95, 0.05]
+  }
+}

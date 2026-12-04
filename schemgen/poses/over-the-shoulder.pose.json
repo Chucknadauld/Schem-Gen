@@ -1,0 +1,26 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "over-the-shoulder",
+  "label": "Over the shoulder",
+  "group": "Bold",
+  "description": "Turned side-on and away, looking back over the shoulder.",
+  "order": 2,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0.034, 0.99, 0.094], "fwd": [-0.94, 0.0, 0.342]},
+    "spine": {"dir": [0, 1, 0], "fwd": [-0.743, 0.0, 0.669]},
+    "chest": {"dir": [0, 1, 0], "fwd": [-0.423, 0.0, 0.906]},
+    "neck": {"dir": [0, 1, 0], "fwd": [-0.139, 0.0, 0.99]},
+    "head": {"dir": [0.05, 1, 0], "fwd": [0.18, -0.08, 0.98]},
+    "right_upper_leg": [0.01, -1, 0.028],
+    "right_lower_leg": [0.0, -1, 0.0],
+    "left_upper_leg": [-0.269, -0.96, -0.008],
+    "left_lower_leg": [0.188, -0.98, -0.068],
+    "foot": null,
+    "right_upper_arm": [-0.414, -0.8, -0.414],
+    "right_lower_arm": [0.396, -0.7, 0.571],
+    "left_upper_arm": [0.199, -0.97, -0.073],
+    "left_lower_arm": [-0.018, -0.98, 0.157]
+  }
+}

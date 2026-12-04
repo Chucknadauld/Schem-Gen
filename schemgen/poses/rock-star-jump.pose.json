@@ -1,0 +1,25 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "rock-star-jump",
+  "label": "Rock star jump",
+  "group": "Wild",
+  "description": "One knee up, the other heel kicked back, a fist in the air, head thrown back.",
+  "order": 2,
+  "base": "standing",
+  "bones": {
+    "chest": [0, 0.97, -0.25],
+    "neck": [0, 0.96, -0.28],
+    "head": {"dir": [0, 0.95, -0.3], "fwd": [0.0, 0.423, 0.906]},
+    "left_upper_leg": [0.1, -0.05, 0.99],
+    "left_lower_leg": [0, -0.95, -0.3],
+    "left_foot": [0, -0.8, 0.6],
+    "right_upper_leg": [-0.05, -0.9, -0.42],
+    "right_lower_leg": [0, -0.2, -0.98],
+    "right_foot": [0, 0.3, -0.95],
+    "right_upper_arm": [-0.35, 0.93, 0.1],
+    "right_lower_arm": [-0.15, 0.99, 0],
+    "left_upper_arm": [0.9, 0.1, 0.3],
+    "left_lower_arm": [0.7, 0.5, 0.5]
+  }
+}
