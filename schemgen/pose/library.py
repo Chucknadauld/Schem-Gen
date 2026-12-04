@@ -31,7 +31,7 @@ from .humanoid import expand_sides
 
 FORMAT = "schemgen-pose"
 SUFFIX = ".pose.json"
-GROUPS = ("Standing", "Action", "Ground")  # the order groups are shown in
+GROUPS = ("Standing", "Action", "Ground", "Flirty", "Bold", "Wild")  # the order groups are shown in
 
 
 @dataclass

@@ -1,0 +1,23 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "back-arch",
+  "label": "Back arch",
+  "group": "Bold",
+  "description": "Hips forward, back arched, one hand behind the head.",
+  "order": 1,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.99, -0.12], "fwd": [0.0, 0.122, 0.993]},
+    "spine": [0, 0.97, -0.24],
+    "chest": [0, 0.9, -0.43],
+    "neck": [0, 0.97, -0.25],
+    "head": {"dir": [0, 1, 0.08], "fwd": [0, -0.12, 0.99]},
+    "upper_leg": [0.1, -0.96, 0.25],
+    "lower_leg": [0.02, -0.97, -0.24],
+    "right_upper_arm": [-0.72, 0.6, -0.35],
+    "right_lower_arm": [0.62, 0.4, -0.67],
+    "left_upper_arm": [0.3, -0.88, -0.36],
+    "left_lower_arm": [0.12, -0.97, -0.2]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "blowing-a-kiss",
+  "label": "Blowing a kiss",
+  "group": "Flirty",
+  "description": "A kiss off the fingertips, one foot popped up behind.",
+  "order": 3,
+  "base": "standing",
+  "bones": {
+    "chest": [0, 0.99, 0.12],
+    "head": {"dir": [-0.12, 0.99, 0.04], "fwd": [0, -0.05, 1]},
+    "right_upper_arm": [-0.12, -0.42, 0.9],
+    "right_lower_arm": [-0.3, 0.32, 0.9],
+    "left_upper_arm": [0.6, -0.72, -0.35],
+    "left_lower_arm": [0.5, -0.82, -0.25],
+    "right_upper_leg": [-0.03, -1, 0.02],
+    "left_upper_leg": [0.03, -0.98, -0.18],
+    "left_lower_leg": [0, 0.22, -0.97],
+    "left_foot": [0, 0.45, -0.89]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "split-leap",
+  "label": "Split leap",
+  "group": "Wild",
+  "description": "In the air, legs split front and back, arms thrown up and out.",
+  "order": 1,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 0.98, 0.15], "fwd": [0.0, -0.156, 0.988]},
+    "spine": [0, 0.99, 0.1],
+    "chest": [0, 1, 0],
+    "head": {"dir": [0, 0.98, -0.18], "fwd": [0.0, 0.309, 0.951]},
+    "left_upper_leg": [0.05, -0.17, 0.98],
+    "left_lower_leg": [0.03, -0.12, 0.99],
+    "left_foot": [0, -0.2, 0.98],
+    "right_upper_leg": [-0.05, -0.36, -0.93],
+    "right_lower_leg": [-0.03, -0.3, -0.95],
+    "right_foot": [0, -0.35, -0.94],
+    "upper_arm": [0.62, 0.72, 0.3],
+    "lower_arm": [0.6, 0.78, 0.18]
+  }
+}

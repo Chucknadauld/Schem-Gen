@@ -34,7 +34,7 @@ from schemgen.pose import (
 from schemgen.pose.autorig import CANONICAL_MARKERS, canonical_skeleton, skeleton_from_markers
 from schemgen.pose.glb import write_skinned_glb
 from schemgen.pose.humanoid import ROLES, detect_roles, roles_by_name, roles_by_shape
-from schemgen.pose.library import delete_pose, user_poses_dir
+from schemgen.pose.library import GROUPS, delete_pose, user_poses_dir
 from schemgen.pose.rotations import axis_angle, mat_to_quat, quat_to_mat, swing
 from schemgen.preprocess import apply_preprocess
 from schemgen.studio import StudioSession, settings_from_config, settings_to_config
@@ -216,7 +216,7 @@ def test_roles_from_the_shape_of_a_skeleton_with_useless_names():
 def test_every_stock_pose_fits_and_keeps_bone_lengths():
     skel = canonical_skeleton()
     stock = [p for p in list_poses() if not p.yours]
-    assert len(stock) >= 30 and {"Standing", "Action", "Ground"} == {p.group for p in stock}
+    assert len(stock) >= 30 and set(GROUPS) == {p.group for p in stock}
     rest = np.linalg.norm(skel.positions[1:] - skel.positions[skel.parents[1:]], axis=1)
     for info in stock:
         pose = load_pose(info.name)
@@ -248,6 +248,15 @@ def test_stock_poses_look_like_their_names():
     stand = _posed(skel, "standing")
     assert stand["left_hand"][1] < stand["hips"][1] + 0.05  # arms hang down
     assert stand["left_hand"][0] > 0 > stand["right_hand"][0]  # left stays on the left
+    leap = _posed(skel, "split-leap")
+    assert leap["left_foot"][2] > leap["hips"][2] + 0.3 > leap["right_foot"][2] + 0.6  # front and back
+    freeze = _posed(skel, "floor-freeze")
+    floor = min(p[1] for p in freeze.values())
+    assert freeze["right_hand_end"][1] < floor + 0.06  # the planted hand reaches the floor
+    assert freeze["left_hand"][1] > freeze["head"][1]  # the other one is flung up
+    turned = _posed(skel, "over-the-shoulder")
+    hips_side = turned["left_upper_leg"] - turned["right_upper_leg"]
+    assert abs(hips_side[2]) > abs(hips_side[0])  # side-on: the hips run front to back
 
 
 def _a_pose_skeleton() -> Skeleton:
