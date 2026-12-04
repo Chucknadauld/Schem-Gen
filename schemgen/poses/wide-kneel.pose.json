@@ -1,0 +1,19 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "wide-kneel",
+  "label": "Wide kneel",
+  "group": "Ground",
+  "description": "Kneeling, sitting down between the feet, hands on the ground in front.",
+  "order": 13,
+  "base": "standing",
+  "bones": {
+    "hips": {"dir": [0, 1, -0.05], "fwd": [0.0, 0.052, 0.999]},
+    "chest": [0, 0.99, 0.1],
+    "upper_leg": [0.14, -0.05, 0.99],
+    "lower_leg": [0.5, -0.05, -0.87],
+    "foot": [0.25, -0.15, -0.96],
+    "upper_arm": [0.12, -0.9, 0.42],
+    "lower_arm": [0.02, -0.92, 0.39]
+  }
+}
