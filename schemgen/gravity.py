@@ -17,7 +17,7 @@ import numpy as np
 from .atlas import Atlas
 from .blockgrid import BlockGrid
 from .constants import FALLABLE_BLOCKS, GRASS_LIKE_BLOCKS, TRANSPARENT_BLOCKS, namespace_block
-from .stock import _cell_colours, _neighbour_flags, stock_item
+from .stock import _cell_colours, _neighbour_flags, effective_stock, item_counts, stock_item
 
 if TYPE_CHECKING:
     from .assign import AssignSettings
@@ -80,10 +80,8 @@ def support_falling(bg: BlockGrid, atlas: Atlas, palette: Palette, settings: Ass
     err[~np.isfinite(err).any(axis=1)] = 0.0  # only grass-like left: better than falling
 
     # stock: how many more of each item may still be placed
-    stock = {namespace_block(k): int(v) for k, v in (palette.stock or {}).items()}
-    used: dict[str, int] = {}
-    for n, c in bg.counts():
-        used[stock_item(n)] = used.get(stock_item(n), 0) + c
+    used = item_counts(bg)
+    stock = effective_stock({namespace_block(k): int(v) for k, v in (palette.stock or {}).items()}, used)
     for p in bg.blocks[bad]:  # the blocks being replaced free their stock
         it = stock_item(bg.palette[int(p)])
         used[it] -= 1
