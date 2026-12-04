@@ -8,6 +8,11 @@ exposed faces, bias). The blocks that stay are the ones whose replacement would 
 so a scarce block is kept where it matters and given up where an alternative looks almost the same.
 Moved blocks never become a falling block over air or a grass-like block under an opaque block.
 
+Some blocks you can make 1:1 from another item you own without losing any (`MADE_FROM`: strip a
+log with an axe, smelt quartz into smooth quartz). Such a block may use its own stock plus
+whatever of its source the build does not place as-is (`effective_stock`), so 2 stripped birch
+logs and a million birch logs are a million stripped birch logs, never a million of each.
+
 `stash_totals` / `palette_from_stash` read a chest-tracker export (dimensions → containers →
 items) into such a palette; only names and counts are kept, never container positions.
 """
@@ -41,9 +46,61 @@ STASH_EXCLUDE = [
 ]
 
 
+def _made_from() -> dict[str, str]:
+    woods = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"]
+    m: dict[str, str] = {}
+    for w in woods:
+        m[f"minecraft:stripped_{w}_log"] = f"minecraft:{w}_log"  # axe, instant
+        m[f"minecraft:stripped_{w}_wood"] = f"minecraft:{w}_wood"
+    for w in ["crimson", "warped"]:
+        m[f"minecraft:stripped_{w}_stem"] = f"minecraft:{w}_stem"
+        m[f"minecraft:stripped_{w}_hyphae"] = f"minecraft:{w}_hyphae"
+    m["minecraft:stripped_bamboo_block"] = "minecraft:bamboo_block"
+    for b in ["quartz", "stone", "sandstone", "red_sandstone", "basalt"]:  # furnace
+        m[f"minecraft:smooth_{b}"] = "minecraft:quartz_block" if b == "quartz" else f"minecraft:{b}"
+    return m
+
+
+# block item -> the item it is made from 1:1 (each source feeds exactly one block)
+MADE_FROM: dict[str, str] = _made_from()
+
+
 def stock_item(name: str) -> str:
     """Item that a placed block costs (`oak_log_horizontal` → `oak_log`)."""
     return name[: -len("_horizontal")] if name.endswith("_horizontal") else name
+
+
+def effective_stock(stock: dict[str, int], used: dict[str, int]) -> dict[str, int]:
+    """Stock per item once `MADE_FROM` sources are shared out, given what the grid uses now.
+
+    A source item first covers its own blocks (up to its stock); the rest of it goes to the block
+    made from it. So `used[src] <= stock[src]` and `used[src] + used[made] <= stock[src] +
+    stock[made]` both hold whenever every item stays within the returned caps. Items without a
+    stock entry stay unlimited."""
+    out = dict(stock)
+    for made, src in MADE_FROM.items():
+        if made not in stock or src not in stock:
+            continue
+        keep = min(stock[src], max(used.get(src, 0), 0))
+        out[src] = keep
+        out[made] = stock[made] + stock[src] - keep
+    return out
+
+
+def item_counts(bg: BlockGrid) -> dict[str, int]:
+    """Blocks placed per stock item (a block and its `_horizontal` variant are one item)."""
+    used: dict[str, int] = {}
+    for n, c in bg.counts():
+        used[stock_item(n)] = used.get(stock_item(n), 0) + c
+    return used
+
+
+def obtainable(stock: dict[str, int], item: str) -> int | None:
+    """Most of `item` you could place (own stock + its `MADE_FROM` source); None = unlimited."""
+    if item not in stock:
+        return None
+    src = MADE_FROM.get(item)
+    return stock[item] + (stock.get(src, 0) if src else 0)
 
 
 def stash_totals(data: dict[str, Any] | str | Path) -> Counter[str]:
@@ -80,10 +137,14 @@ def palette_from_stash(
     for n in atlas.names:
         item = stock_item(n)
         have = totals.get(item, 0)
-        if have < max(min_count, 1) or any(fnmatch.fnmatchcase(item, p) for p in drop):
+        could = have + totals.get(MADE_FROM.get(item, ""), 0)  # e.g. strip the logs you hold
+        if could < max(min_count, 1) or any(fnmatch.fnmatchcase(item, p) for p in drop):
             continue
         blocks.append(n)
         stock[item] = have
+        src = MADE_FROM.get(item)
+        if src:
+            stock[src] = totals.get(src, 0)  # the source must be limited too for sharing to work
     if not blocks:
         raise ValueError("no block in the stash export is in the atlas")
     return Palette(name, blocks, stock=stock)
@@ -139,6 +200,7 @@ def limit_to_stock(bg: BlockGrid, atlas: Atlas, palette: Palette, settings: Assi
     stock = {namespace_block(k): int(v) for k, v in (palette.stock or {}).items()}
     if not stock or bg.count == 0:
         return bg
+    stock = effective_stock(stock, item_counts(bg))
 
     # block columns: palette blocks + whatever else is in the grid and the atlas
     names = list(

@@ -800,11 +800,11 @@ class StudioSession:
             "out_dir": str(Path("out").resolve()),
         }
         if known_version != self.version:
-            from ..stock import stock_item
+            from ..stock import obtainable, stock_item
 
             rows = []
             for r in self.report.rows if self.report is not None else []:
-                owned = self.stock.get(stock_item(r.name))
+                owned = obtainable(self.stock, stock_item(r.name))
                 rows.append(
                     {
                         "id": r.name,

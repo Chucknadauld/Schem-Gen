@@ -138,7 +138,7 @@ def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
     block (sand, concrete powder, …) is never a target when any merged block has air below."""
     from ...constants import FALLABLE_BLOCKS
     from ...gravity import unsupported_mask
-    from ...stock import stock_item
+    from ...stock import effective_stock, item_counts, stock_item
 
     atlas = _atlas_of(ctx)
     min_count = int(params.get("min_count", params.get("value", 100)))
@@ -148,9 +148,8 @@ def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
     stuck: set[str] = set()
     while True:
         counts = grid.counts()  # sorted desc
-        used: dict[str, int] = {}
-        for n, c in counts:
-            used[stock_item(n)] = used.get(stock_item(n), 0) + c
+        used = item_counts(grid)
+        cap = effective_stock(stock, used)
         if len(used) <= 1:
             return grid
         rare = sorted((c, it) for it, c in used.items() if c < min_count and it not in stuck)
@@ -164,7 +163,7 @@ def merge_rare(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
             n
             for n, _ in counts
             if stock_item(n) != item
-            and used[stock_item(n)] + count <= stock.get(stock_item(n), 1 << 62)
+            and used[stock_item(n)] + count <= cap.get(stock_item(n), 1 << 62)
             and not (hanging and n in FALLABLE_BLOCKS)
         ]
         if not candidates:

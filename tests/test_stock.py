@@ -95,7 +95,7 @@ def test_stash_export_to_palette(atlas, tmp_path):
     }
     assert stash_totals(export)["minecraft:obsidian"] == 74
     pal = palette_from_stash(export, atlas, "s")
-    assert pal.stock == {"minecraft:obsidian": 74, "minecraft:oak_log": 7}
+    assert pal.stock == {"minecraft:obsidian": 74, "minecraft:oak_log": 7, "minecraft:stripped_oak_log": 0}
     assert "minecraft:oak_log_horizontal" in pal.blocks and "minecraft:glass" not in pal.blocks
     p = pal.save(tmp_path)
     assert json.loads(p.read_text())["stock"]["minecraft:obsidian"] == 74
@@ -157,3 +157,36 @@ def test_merge_rare_respects_stock_and_counts_log_variants_together(atlas):
     # 3 wool can't go into white concrete (only 1 spare in stock), so it joins the logs instead;
     # the logs count as one item of 6 and stay
     assert c[WHITE] == 10 and WOOL not in c and c[log] + c[side] == 9
+
+
+SBIRCH, BIRCH = "minecraft:stripped_birch_log", "minecraft:birch_log"
+
+
+def test_stripped_logs_can_come_from_logs(atlas):
+    """2 stripped birch logs + 50 birch logs: 20 stripped-birch blocks fit (strip the logs)."""
+    pal = Palette("p", [SBIRCH, BIRCH, "minecraft:pink_concrete"], stock={SBIRCH: 2, BIRCH: 50})
+    s = AssignSettings(smoothness=0.0, contextual_averaging=False)
+    bg = assign_blocks(_row(20, atlas.colours[atlas.index[SBIRCH]]), atlas, pal, s)
+    assert limit_to_stock(bg, atlas, pal, s) is bg
+
+
+def test_made_from_sharing_never_exceeds_what_you_own(atlas):
+    from schemgen.stock import effective_stock, item_counts
+
+    s_col, b_col = atlas.colours[atlas.index[SBIRCH]], atlas.colours[atlas.index[BIRCH]]
+    g = grid_from([[x, 0, 0] for x in range(60)], [list(s_col)] * 30 + [list(b_col)] * 30)
+    pal = Palette("p", [SBIRCH, BIRCH, WOOL], stock={SBIRCH: 2, BIRCH: 40})
+    s = AssignSettings(smoothness=0.0, contextual_averaging=False)
+    c = _counts(limit_to_stock(assign_blocks(g, atlas, pal, s), atlas, pal, s))
+    assert c.get(BIRCH, 0) <= 40 and c.get(BIRCH, 0) + c.get(SBIRCH, 0) <= 42
+    assert c.get(BIRCH, 0) + c.get(SBIRCH, 0) == 42  # and uses all of it
+    assert effective_stock({SBIRCH: 2, BIRCH: 40}, {BIRCH: 30}) == {SBIRCH: 12, BIRCH: 30}
+    assert effective_stock({SBIRCH: 2}, {}) == {SBIRCH: 2}  # unknown source: no sharing
+    assert item_counts(assign_blocks(g, atlas, pal, s))[SBIRCH] == 30
+
+
+def test_stash_palette_adds_blocks_you_can_make(atlas):
+    export = {"dimensions": {"o": [{"items": {"minecraft:jungle_log": 100, "minecraft:quartz_block": 9}}]}}
+    pal = palette_from_stash(export, atlas, "s")
+    assert "minecraft:stripped_jungle_log" in pal.blocks and "minecraft:smooth_quartz" in pal.blocks
+    assert pal.stock["minecraft:stripped_jungle_log"] == 0 and pal.stock["minecraft:jungle_log"] == 100
