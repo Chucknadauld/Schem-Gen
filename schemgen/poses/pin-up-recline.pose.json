@@ -1,0 +1,21 @@
+{
+  "format": "schemgen-pose",
+  "version": 1,
+  "name": "pin-up-recline",
+  "label": "Pin-up recline",
+  "group": "Flirty",
+  "description": "On the back, one knee up, a hand behind the head, the other on the chest, looking away.",
+  "order": 5,
+  "base": "laying-on-back",
+  "bones": {
+    "left_upper_arm": [0.8, 0.05, -0.6],
+    "left_lower_arm": [-0.75, 0.05, -0.66],
+    "right_upper_arm": [-0.35, 0.3, 0.89],
+    "right_lower_arm": [0.6, 0.35, -0.72],
+    "neck": [0, 0, -1],
+    "head": {"dir": [0, 0, -1], "fwd": [-0.6, 0.8, 0]},
+    "right_upper_leg": [-0.1, 0.75, 0.65],
+    "right_lower_leg": [0, -0.8, 0.6],
+    "right_foot": [0, -0.2, 0.98]
+  }
+}

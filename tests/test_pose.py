@@ -257,6 +257,13 @@ def test_stock_poses_look_like_their_names():
     turned = _posed(skel, "over-the-shoulder")
     hips_side = turned["left_upper_leg"] - turned["right_upper_leg"]
     assert abs(hips_side[2]) > abs(hips_side[0])  # side-on: the hips run front to back
+    cat = _posed(skel, "cat-stretch")
+    assert cat["hips"][1] > cat["chest"][1] + 0.08  # hips up, chest low
+    assert cat["left_lower_leg"][0] - cat["right_lower_leg"][0] > 0.15  # knees apart
+    kneel = _posed(skel, "wide-kneel")
+    assert kneel["left_foot"][0] - kneel["right_foot"][0] > 2 * (
+        kneel["left_lower_leg"][0] - kneel["right_lower_leg"][0]
+    )  # feet wider than the knees
 
 
 def _a_pose_skeleton() -> Skeleton:
