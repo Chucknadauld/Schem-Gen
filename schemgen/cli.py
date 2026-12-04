@@ -107,6 +107,15 @@ def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
         "hollow_fill:mode=hollow, … (USAGE.md lists them all)",
     )
     c.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise + dither")
+    c.add_argument(
+        "--light",
+        nargs="?",
+        const="-35,35",
+        metavar="FROM,HEIGHT",
+        help="shine a light on the model so its shape shows as shading and shadows: degrees around "
+        "(0 = front, negative = left) and above (default -35,35); tune with "
+        "--vmod light:strength=0.4,occlusion=0.5,shadows=false",
+    )
 
 
 def _add_assign_args(p: argparse.ArgumentParser) -> None:
@@ -143,6 +152,17 @@ def _add_assign_args(p: argparse.ArgumentParser) -> None:
     )
     g.add_argument(
         "--colour-space", choices=["rgb", "lab"], help="how colour distance is measured (default rgb)"
+    )
+    g.add_argument(
+        "--match",
+        choices=["auto", "colour", "brightness"],
+        help="colour = closest-coloured block; brightness = dark parts get the darker block (two-block "
+        "builds like obsidian + crying obsidian); auto (default) = brightness for 2-3 block palettes",
+    )
+    g.add_argument(
+        "--balance",
+        type=float,
+        help="brightness matching, -1..1: more of the darker / lighter block (default 0)",
     )
     g.add_argument(
         "--lighting", action="store_true", default=None, help="swap blocks in darkness for glowing ones"
@@ -309,6 +329,8 @@ def config_from_args(args: argparse.Namespace) -> Config:
     _set(a, "lighting", getattr(args, "lighting", None))
     _set(a, "light_threshold", getattr(args, "light_threshold", None))
     _set(a, "colour_space", getattr(args, "colour_space", None))
+    _set(a, "match", getattr(args, "match", None))
+    _set(a, "balance", getattr(args, "balance", None))
     if getattr(args, "bmod", None):
         cfg.block_modifiers = [parse_modifier_string(s) for s in args.bmod]
     # export
@@ -375,6 +397,10 @@ def config_from_args(args: argparse.Namespace) -> Config:
         )
     if getattr(args, "hollow", None):
         cfg.voxel_modifiers = _with_step(cfg.voxel_modifiers, {"hollow_fill": {"mode": "hollow"}})
+    if getattr(args, "light", None):
+        az, el = _numbers(args.light, 2, "--light")
+        rest = [m for m in cfg.voxel_modifiers if m != "light" and not (isinstance(m, dict) and "light" in m)]
+        cfg.voxel_modifiers = [{"light": {"azimuth": az, "elevation": el}}, *rest]  # first: before dither
     if getattr(args, "min_per_block", None):
         cfg.block_modifiers = _with_step(
             cfg.block_modifiers, {"merge_rare": {"min_count": int(args.min_per_block)}}

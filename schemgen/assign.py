@@ -9,6 +9,12 @@ For every voxel:
         err     = lerp(smoothness, rgb_err, ctx_std) = (1 - s) * rgb_err + s * ctx_std
     pick the minimum
 The search runs once per unique (colour, face_vis) pair (v1's memo key).
+
+`match: brightness` (the default `auto` picks it for 2–3 block palettes) ignores hue: blocks are
+ranked dark → light and every voxel takes the block for its brightness rank within the model,
+so two dark blocks like obsidian and crying obsidian split the model into its darker and lighter
+halves instead of one block winning almost everywhere. `balance` −1..1 shifts the split toward
+more dark or more light blocks.
 """
 
 from __future__ import annotations
@@ -41,6 +47,21 @@ class AssignSettings:
     colour_space: str = "rgb"
     alpha_bias: float = ALPHA_BIAS
     bias: dict[str, float] | None = None  # block name → added to its error (negative = favour it)
+    match: str = "colour"  # colour | brightness | auto (brightness when the palette has 2–3 blocks)
+    balance: float = 0.0  # brightness matching: −1 all dark … 0 even split … 1 all light
+
+
+LUMA = np.array([0.2126, 0.7152, 0.0722])
+TONE_AUTO_MAX_BLOCKS = 3
+
+
+def match_mode(settings: AssignSettings, palette_size: int) -> str:
+    m = settings.match
+    if m == "auto":
+        return "brightness" if 2 <= palette_size <= TONE_AUTO_MAX_BLOCKS else "colour"
+    if m not in ("colour", "brightness"):
+        raise ValueError("match must be 'colour', 'brightness' or 'auto'")
+    return m
 
 
 def face_visibility(grid: VoxelGrid) -> U8:
@@ -145,6 +166,34 @@ class BlockMatcher:
         return chosen[inverse.reshape(-1)]
 
 
+class ToneMatcher:
+    """Brightness-rank matching (same `match_memo` interface as BlockMatcher).
+
+    `reference` is every voxel colour of the model: a voxel's rank is the share of the model
+    darker than it, so the split adapts to dark and light models alike."""
+
+    def __init__(self, atlas: Atlas, block_indices: AnyArray, reference: AnyArray, balance: float = 0.0):
+        blocks = np.asarray(block_indices, dtype=np.int64)
+        if blocks.size == 0:
+            raise ValueError("block matcher needs at least one block")
+        lum = atlas.colours[blocks, :3].astype(np.float64) @ LUMA
+        self.blocks = blocks[np.argsort(lum, kind="stable")]
+        self.ref = np.sort(np.asarray(reference, dtype=np.float64)[:, :3] @ LUMA)
+        self.balance = float(np.clip(balance, -1.0, 1.0))
+
+    def rank(self, colours: AnyArray) -> AnyArray:
+        lum = np.asarray(colours, dtype=np.float64).reshape(-1, 4)[:, :3] @ LUMA
+        lo = np.searchsorted(self.ref, lum, side="left")
+        hi = np.searchsorted(self.ref, lum, side="right")
+        out: AnyArray = (lo + hi) / (2.0 * max(len(self.ref), 1))  # ties share the middle rank
+        return out
+
+    def match_memo(self, colours: AnyArray, face_vis: AnyArray) -> I64:
+        level = np.clip(self.rank(colours) + 0.5 * self.balance, 0.0, 1.0 - 1e-9)
+        out: I64 = self.blocks[(level * len(self.blocks)).astype(np.int64)]
+        return out
+
+
 def _name_mask(atlas: Atlas, names: frozenset[str]) -> BoolArray:
     return np.array([n in names for n in atlas.names], dtype=bool)
 
@@ -174,10 +223,15 @@ def assign_blocks(
     if first_pool.size == 0:
         warnings.append("palette has only fallable blocks; 'replace_fallable' cannot replace them")
         first_pool = pal_idx
-    matcher = BlockMatcher(
-        atlas, first_pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
-    )
-    chosen = matcher.match_memo(grid.colours, fv)
+    tone = match_mode(settings, len(pal_idx)) == "brightness"
+
+    def matcher_for(pool: I64) -> BlockMatcher | ToneMatcher:
+        if tone:
+            return ToneMatcher(atlas, pool, grid.colours, settings.balance)
+        s = settings
+        return BlockMatcher(atlas, pool, s.smoothness, s.alpha_bias, s.colour_space, bias)
+
+    chosen = matcher_for(first_pool).match_memo(grid.colours, fv)
 
     # -- falling blocks ---------------------------------------------------------------
     supported = grid.contains(grid.coords.astype(np.int64) + np.array([0, -1, 0]))
@@ -187,10 +241,7 @@ def assign_blocks(
         if pool.size == 0:
             warnings.append("palette has only fallable blocks; cannot replace falling blocks")
         else:
-            m2 = BlockMatcher(
-                atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
-            )
-            chosen[falling] = m2.match_memo(grid.colours[falling], fv[falling])
+            chosen[falling] = matcher_for(pool).match_memo(grid.colours[falling], fv[falling])
     elif settings.fallable == "do_nothing" and falling.any():
         warnings.append(f"{int(falling.sum()):,} blocks will fall")
 
@@ -202,10 +253,7 @@ def assign_blocks(
         redo = grass_rows[covered]
         pool = pal_idx[~is_grass[pal_idx]]
         if redo.size and pool.size:
-            m3 = BlockMatcher(
-                atlas, pool, settings.smoothness, settings.alpha_bias, settings.colour_space, bias
-            )
-            chosen[redo] = m3.match_memo(grid.colours[redo], fv[redo])
+            chosen[redo] = matcher_for(pool).match_memo(grid.colours[redo], fv[redo])
 
     # -- pack into a BlockGrid; palette in order of first use ---------------------------------
     uniq, first, inverse = np.unique(chosen, return_index=True, return_inverse=True)

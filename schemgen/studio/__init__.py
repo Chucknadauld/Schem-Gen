@@ -52,6 +52,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "gamma": 1.0,
     "auto_levels": False,
     "quantise": 32,
+    "light": False,  # shine a lamp on the model (voxel modifier `light`)
+    "light_azimuth": -35.0,
+    "light_elevation": 35.0,
+    "light_strength": 0.4,
+    "light_occlusion": 0.5,
+    "light_shadows": True,
     "dither_mode": "ordered",
     "dither_magnitude": 32,
     "kmeans": 0,
@@ -63,6 +69,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "min_blocks": 0,
     "colour_space": "rgb",
     "palette": {"name": "all", "blocks": [], "bias": {}},
+    "match": "auto",  # colour | brightness | auto (brightness for 2–3 block palettes)
+    "balance": 0.0,
     "pose": None,  # {"name": label or None, "local": {joint: [x, y, z, w]}}: see schemgen.pose
     "rig": None,  # marker positions of a hand-placed skeleton (models that came without one)
     "pose_keep_scale": True,  # `size` keeps meaning the unposed model's size
@@ -86,7 +94,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         size=int(v.size), axis=v.constraint_axis, algorithm=v.algorithm, fill_interior=v.fill_interior,
         multisample=v.multisample, smoothness=a.smoothness, contextual=a.contextual_averaging,
         fallable=a.fallable, lighting=a.lighting, light_threshold=a.light_threshold,
-        colour_space=a.colour_space,
+        colour_space=a.colour_space, match=a.match, balance=float(a.balance),
     )  # fmt: skip
     if v.size_xyz:
         s.update(unlink=True, size_xyz=[int(x) for x in v.size_xyz])
@@ -108,7 +116,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             continue
         if bname == "merge_rare":
             s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
-    s.update(quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_levels=False)
+    s.update(quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_levels=False, light=False)
     for mod in cfg.voxel_modifiers:
         try:
             name, params = normalise_modifier(mod)
@@ -126,6 +134,13 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         elif name == "auto_levels":
             s["auto_levels"] = True
         elif name == "kmeans":
+        elif name == "light":
+            s["light"] = True
+            for k in ("azimuth", "elevation", "strength", "occlusion"):
+                if k in params:
+                    s[f"light_{k}"] = float(params[k])
+            if "shadows" in params:
+                s["light_shadows"] = bool(params["shadows"])
             s["kmeans"] = int(params.get("clusters", 0))
         elif name == "hollow_fill" and params.get("mode", "fill") == "hollow":
             s["hollow"] = True
@@ -181,6 +196,18 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     )
     mods: list[Any] = []
     if s.get("auto_levels"):
+    if s.get("light"):  # first: the shading is part of the model's colours from here on
+        mods.append(
+            {
+                "light": {
+                    "azimuth": float(s["light_azimuth"]),
+                    "elevation": float(s["light_elevation"]),
+                    "strength": float(s["light_strength"]),
+                    "occlusion": float(s["light_occlusion"]),
+                    "shadows": bool(s["light_shadows"]),
+                }
+            }
+        )
         mods.append({"auto_levels": {}})
     adj = {
         k: float(s[k])
@@ -226,6 +253,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         colour_space=str(s["colour_space"]),
         bias={namespace_block(k): float(v) for k, v in (pal.get("bias") or {}).items()},
     )
+        match=str(s.get("match", "auto")),
+        balance=float(s.get("balance", 0.0)),
     return cfg
 
 
@@ -422,6 +451,7 @@ class StudioSession:
         self.warnings: list[str] = []
         self.stock: dict[str, int] = {}  # owned count per item when the palette carries stock
         self.scan: dict[str, Any] = dict(NO_SCAN)
+        self.tone = False  # blocks are matched by brightness (2–3 block palettes)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
         self.defaults: dict[str, Any] | None = None
@@ -655,7 +685,8 @@ class StudioSession:
         return grid
 
     def _compute(self, s: dict[str, Any]) -> None:
-        from ..pipeline import stage_assign, stage_block_modifiers, stage_voxel_modifiers
+        from ..assign import match_mode
+        from ..pipeline import assign_settings, stage_assign, stage_block_modifiers, stage_voxel_modifiers
         from ..userconfig import palette_search_dirs
 
         cfg = settings_to_config(s, self.base)
@@ -671,6 +702,7 @@ class StudioSession:
         self.warnings = list(dict.fromkeys(palette.warnings + bg.warnings))
         self.stock = dict(palette.stock)
         assert self.model is not None
+        self.tone = match_mode(assign_settings(cfg), len(palette.blocks)) == "brightness"
         self.report = build_report(bg, self.model.stem)
         self.payload = face_payload(bg, self.atlas)
         if not s["palette"].get("blocks"):
@@ -793,6 +825,7 @@ class StudioSession:
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
             "warnings": self.warnings,
+            "tone": self.tone,
             "exports": self.exports,
             "scan": self.scan,
             "install_dir": str(self.install_dir()),
