@@ -883,11 +883,24 @@ def _add_art_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--image-invert", action="store_true", default=None, help="stencil: light pixels are ink")
     g.add_argument("--image-size", type=int, help="picture height in blocks (default: same as --height)")
     g.add_argument("--text-offset", metavar="X,Y", help="move the text over the picture (right, down)")
+    g.add_argument("--image-place", choices=["behind", "left", "right", "above", "below"],
+                   help="where the picture goes next to the text (default behind)")  # fmt: skip
+    g.add_argument("--image-gap", type=int, help="blocks between picture and text (default 2)")
+    g.add_argument("--image-offset", metavar="X,Y", help="move the picture (right, down)")
+    g.add_argument(
+        "--add-text", action="append", metavar="'WORDS;key=value;…'",
+        help="another text (repeatable); keys: font, height, fill, outline, outline_width, "
+        "place=below|above|left|right|over, gap, offset=X,Y, align, weight, letter_spacing, line_spacing",
+    )  # fmt: skip
     b = p.add_argument_group("blocks (a block, or a mix like 'stone*3,cobblestone')")
     b.add_argument("--fill", help="letters / stencil ink (default white_concrete)")
     b.add_argument("--outline", help="outline block; needs --outline-width")
     b.add_argument("--letter-blocks", metavar="A|B|…", help="fill per letter, repeating; empty = --fill")
     b.add_argument("--letter-outlines", metavar="A|B|…", help="outline per letter, repeating")
+    b.add_argument("--image-fill", help="stencil picture block (default: --fill)")
+    b.add_argument("--image-outline", help="outline around the picture (default: --outline)")
+    b.add_argument("--image-outline-width", type=int, help="picture outline width (default: --outline-width)")
+    b.add_argument("--image-blocks", metavar="A,B,…", help="colour picture: only these blocks")
     b.add_argument("--outline-width", type=int)
     b.add_argument("--outline-mode", choices=["outside", "inside"])
     b.add_argument("--shadow", help="drop-shadow block")
@@ -922,6 +935,33 @@ def _pair(text: str | None) -> list[int] | None:
     return parts
 
 
+def _text_spec(spec: str) -> dict[str, Any]:
+    """--add-text 'WORDS;font=Lobster;height=12;place=below' → an `art.texts` entry
+    (`\\n` in the words starts a new line)."""
+    from .art.canvas import TEXT_ITEM
+
+    words, *pairs = str(spec).split(";")
+    item: dict[str, Any] = {"text": words.replace("\\n", "\n")}
+    for pair in pairs:
+        if not pair.strip():
+            continue
+        key, sep, value = pair.partition("=")
+        key = key.strip().replace("-", "_")
+        if not sep or key not in TEXT_ITEM or key == "text":
+            known = ", ".join(list(TEXT_ITEM)[1:])
+            raise ValueError(f"--add-text: expected key=value with key one of {known}, got {pair!r}")
+        value = value.strip()
+        if key in ("height", "gap", "outline_width"):
+            item[key] = int(value)
+        elif key in ("weight", "letter_spacing", "line_spacing"):
+            item[key] = float(value)
+        elif key == "offset":
+            item[key] = _pair(value)
+        else:
+            item[key] = value
+    return item
+
+
 def art_config_from_args(args: argparse.Namespace) -> Config:
     cfg = config_from_args(args)
     cfg.input = None
@@ -932,14 +972,19 @@ def art_config_from_args(args: argparse.Namespace) -> Config:
         "font", "height", "width", "size_by", "stretch", "weight", "align", "line_spacing", "letter_spacing",
         "image", "image_mode", "image_threshold", "image_invert", "image_size", "fill", "outline",
         "outline_width", "outline_mode", "shadow", "background", "padding", "orientation", "facing",
-        "view_from", "depth", "back", "temp", "floor", "floor_depth", "corner", "split",
+        "view_from", "depth", "back", "temp", "floor", "floor_depth", "corner", "split", "image_place",
+        "image_gap", "image_fill", "image_outline", "image_outline_width",
     ):  # fmt: skip
         _set(a, key, getattr(args, key, None))
     if getattr(args, "no_diagonal_compensate", None):
         a.diagonal_compensate = False
     if getattr(args, "width", None) and not getattr(args, "size_by", None) and not a.stretch:
         a.size_by = "width"
-    for key in ("text_offset", "shadow_offset"):
+    if getattr(args, "image_blocks", None):
+        a.image_blocks = [x for x in str(args.image_blocks).replace(",", " ").split() if x]
+    for spec in getattr(args, "add_text", None) or []:
+        a.texts.append(_text_spec(spec))
+    for key in ("text_offset", "shadow_offset", "image_offset"):
         v = _pair(getattr(args, key, None))
         if v is not None:
             setattr(a, key, v)

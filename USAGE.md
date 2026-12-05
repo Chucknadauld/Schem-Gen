@@ -245,6 +245,8 @@ schemgen art "Schem Gen" --font Bangers --height 69 --outline black_concrete --o
 schemgen art "Schem Gen" --corner nw --split 50                  # wraps around the NW border corner
 schemgen art --image logo.png --orientation flat --facing northeast --palette wool   # floor art, rotated 45°
 schemgen art "HI" --image logo.png --image-mode stencil --fill gold_block --height 30
+schemgen art "Chuck" --image logo.png --image-place right --image-blocks "red_wool,yellow_wool" \
+    --add-text "0mode;font=pixel;height=7;fill=gold_block;place=below"   # picture beside the text, a second text under it
 schemgen fonts list | preview --text "Hello" -o out/fonts.png | install "Rubik Pixels"
 ```
 
@@ -263,6 +265,14 @@ schemgen fonts list | preview --text "Hello" -o out/fonts.png | install "Rubik P
 - **Flat**: `--facing` is where the top of the text points; `--view-from below` mirrors a ceiling piece so it reads right.
 - **Pictures**: `colour` mode goes through the normal palette/quantise/dither/smoothness; `stencil` mode thresholds the
   picture into the fill block (`--image-threshold`, `--image-invert`). Transparent pixels are air. Text sits on top.
+  `--image-blocks "a,b,c"` limits a colour picture to those blocks (instead of the palette); `--image-fill` gives a
+  stencil picture its own block, `--image-outline` / `--image-outline-width` its own outline (−1 = the letters' width).
+- **Layout**: `--image-place behind|left|right|above|below` + `--image-gap N` puts the picture next to the text;
+  `--image-offset X,Y` and `--text-offset X,Y` then move either one (right, down; negative = left, up).
+- **More text**: `--add-text "WORDS;key=value;…"` (repeatable) adds another text with its own `font`, `height`, `fill`,
+  `outline`, `outline_width`, `align`, `weight`, `letter_spacing`, `line_spacing`. Each goes `place=below|above|left|right|over`
+  everything before it, `gap=N` blocks away, then `offset=X,Y` moves it; `\n` starts a new line. In a config file
+  these are the `art.texts:` list; in the studio, "More text" on the Text tab.
 - **Special blocks**: anvils, enchanting table, respawn anchor, heavy core and ender chest are in the atlas (drawn as
   cubes in previews). `schemgen/atlas/data/extra-blocks.json` lists them; `schemgen atlas add --jar CLIENT.jar` refreshes.
 - **Fonts**: 106 bundled (bold, graffiti, horror, retro, sci-fi, pixel, script, stencil, western), everything installed on

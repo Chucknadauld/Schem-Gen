@@ -2,13 +2,15 @@
 // Shared parts (top bar, 3D view, undo, save, export, materials) are in shell.js; this file is
 // the Text, Picture, Blocks and Placement tabs.
 import { createStudio } from './shell.js';
-import { h, clear, api, toast, fail, button, icon, blockField, popover, niceName, parseMix, pickFiles } from './ui.js';
+import { h, clear, api, toast, fail, button, icon, blockField, blockGrid, popover, modal, niceName, parseMix, pickFiles, numberBox, fullName } from './ui.js';
 
 const DIRS = { north: [0, 0, -1], south: [0, 0, 1], east: [1, 0, 0], west: [-1, 0, 0], northeast: [1, 0, -1], southeast: [1, 0, 1], southwest: [-1, 0, 1], northwest: [-1, 0, -1] };
 const COMPASS = [['northwest', 'NW'], ['north', 'N'], ['northeast', 'NE'], ['west', 'W'], [null, ''], ['east', 'E'], ['southwest', 'SW'], ['south', 'S'], ['southeast', 'SE']];
-const BLOCK_KEYS = ['fill', 'outline', 'shadow', 'background', 'back', 'temp', 'floor'];
+const PLACES = [['below', 'Below the rest'], ['above', 'Above the rest'], ['left', 'Left of the rest'], ['right', 'Right of the rest'], ['over', 'On top, centred']];
+const BLOCK_KEYS = ['fill', 'outline', 'shadow', 'background', 'back', 'temp', 'floor', 'image_fill', 'image_outline'];
 let studio = null, showHelpers = false, helpersBtn = null;
 let fontList = null, fontRows = new Map(), fontQuery = '', fontCat = 'all', fontText = null, fontTimer = 0, fontNow = null;
+let textsBox = null, textCards = [], picGrid = null, picNote = null;
 let sizeNote = null, heightF = null, widthF = null, lettersBox = null, lettersKey = '', picBox = null, compass = null, facingLabel = null, splitF = null;
 const fields = {};   // key → blockField
 
@@ -51,8 +53,10 @@ await createStudio({
     if ('font' in patch) drawFontSel();
     if ('orientation' in patch || 'facing' in patch || 'corner' in patch) drawPlace();
     if ('image' in patch) drawPicture();
+    if ('texts' in patch) drawTexts();
+    if ('image_blocks' in patch) drawPicBlocks();
   },
-  onAdopt() { drawFields(); drawLetters(true); drawFontSel(); refreshFonts(); drawPlace(); drawPicture(); },
+  onAdopt() { drawFields(); drawLetters(true); drawFontSel(); refreshFonts(); drawPlace(); drawPicture(); drawTexts(true); drawPicBlocks(); },
   onState,
   onFiles: files => { const img = files.find(([n]) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(n)); if (img) sendPicture(img[1]); else toast('Drop a picture (PNG or JPG) here. 3D models open from the home screen.', { kind: 'err' }); },
   dropLabel: 'Drop a picture to use it',
@@ -110,8 +114,94 @@ function buildText(pane, s) {
       f.slider({ key: 'letter_spacing', label: 'Letter gap', min: -10, max: 30, step: 1, unit: 'blocks', help: 'Extra blocks between letters. Negative pulls them together.' }),
       f.slider({ key: 'line_spacing', label: 'Line gap', min: 0.5, max: 2.5, step: 0.05, help: 'Distance between lines of text (1 = the font’s normal spacing).' }),
       f.seg({ key: 'align', label: 'Line up', options: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], help: 'For text with several lines.' }),
-    ]));
+    ]),
+    buildTexts(s));
   refreshFonts(); drawFontSel();
+}
+
+// ---- More text: extra words, each with its own font, size, blocks and place ---------------------
+function buildTexts(s) {
+  textsBox = h('div', { style: { display: 'grid', gap: '10px' } });
+  const add = button('Add text', { ic: 'plus', cls: 'sm', onclick: () => {
+    const list = [...(studio.S.texts || [])];
+    list.push({ text: 'More words', height: Math.max(5, Math.round((+studio.S.height || 30) / 3)), place: 'below', gap: 2, offset: [0, 0] });
+    studio.change({ texts: list }); drawTexts(true);
+  } });
+  drawTexts(true);
+  return h('section', { class: 'group' }, h('div', { class: 'gh' }, h('h3', null, 'More text')),
+    h('p', { class: 'note' }, 'Extra words in the same build, each with its own font, size, blocks and place. Each one goes next to everything above it in this list; then you can move it.'),
+    textsBox, h('div', { class: 'row', style: { marginTop: '8px' } }, add));
+}
+function setText(i, patch) {   // change one extra text
+  const list = (studio.S.texts || []).map(t => ({ ...t }));
+  if (!list[i]) return;
+  Object.assign(list[i], patch);
+  studio.change({ texts: list });
+}
+function textRow(label, ctl, help) {
+  return h('div', { class: 'field' }, h('label', null, h('span', null, label)), h('div', { class: 'ctl' }, ctl), h('div', { class: 'end' }), help && h('div', { class: 'sub' }, help));
+}
+function textCard(i) {
+  const words = h('textarea', { rows: 2, placeholder: 'Words (Enter for another line)', spellcheck: 'false', style: { width: '100%' } });
+  let t = 0;
+  const commit = () => { clearTimeout(t); t = 0; setText(i, { text: words.value }); };
+  words.addEventListener('input', () => { clearTimeout(t); t = setTimeout(commit, 250); });
+  words.addEventListener('change', commit);
+  const font = h('select', { class: 'grow', onchange: () => setText(i, { font: font.value }) },
+    h('option', { value: '' }, 'Same as the main text'), ...studio.cat.fonts.map(x => h('option', { value: x.name }, x.name)));
+  const num = (key, opts, idx) => {
+    const box = numberBox({ boxed: true, step: 1, ...opts, onchange: v => {
+      if (idx == null) return setText(i, { [key]: v });
+      const cur = [...((studio.S.texts[i] || {})[key] || [0, 0])]; cur[idx] = v; setText(i, { [key]: cur });
+    } });
+    return box;
+  };
+  const height = num('height', { min: 1, max: 4000, unit: 'blocks' }), gap = num('gap', { min: -500, max: 500, unit: 'blocks' });
+  const dx = num('offset', { min: -4000, max: 4000, unit: 'blocks' }, 0), dy = num('offset', { min: -4000, max: 4000, unit: 'blocks' }, 1);
+  const ow = num('outline_width', { min: -1, max: 50, unit: 'blocks' });
+  const place = h('select', { class: 'grow', onchange: () => { setText(i, { place: place.value }); drawTexts(); } }, ...PLACES.map(([v, l]) => h('option', { value: v }, l)));
+  const fill = blockField({ blocks: studio.blocks, placeholder: 'Same as the main letters', onChange: v => setText(i, { fill: v }) });
+  const outline = blockField({ blocks: studio.blocks, placeholder: 'Same as the main outline', onChange: v => setText(i, { outline: v }) });
+  const remove = button('', { cls: 'icon sm', ic: 'trash', tip: 'Remove this text', onclick: () => {
+    const list = [...(studio.S.texts || [])]; list.splice(i, 1); studio.change({ texts: list }); drawTexts(true);
+  } });
+  const up = button('', { cls: 'icon sm', ic: 'up', tip: 'Move up the list (it is placed earlier)', onclick: () => {
+    const list = [...(studio.S.texts || [])]; if (i < 1) return; [list[i - 1], list[i]] = [list[i], list[i - 1]]; studio.change({ texts: list }); drawTexts(true);
+  } });
+  const el = h('div', { class: 'callout', style: { display: 'block', margin: 0 } },
+    h('div', { class: 'row', style: { marginBottom: '6px' } }, h('b', { class: 'grow' }, `Text ${i + 2}`), i > 0 ? up : null, remove),
+    words,
+    textRow('Font', font),
+    textRow('Height', height.el, null),
+    textRow('Goes', place),
+    textRow('Gap', gap.el),
+    textRow('Move right', dx.el),
+    textRow('Move down', dy.el),
+    textRow('Made of', fill.el),
+    textRow('Outline', outline.el),
+    textRow('Outline width', ow.el, '−1 = the same width as the main text.'));
+  const show = item => {
+    if (document.activeElement !== words && !t) words.value = item.text || '';
+    font.value = item.font || '';
+    height.set(item.height || Math.max(3, Math.round((+studio.S.height || 30) / 3)));
+    gap.set(item.gap ?? 2);
+    const off = item.offset || [0, 0]; dx.set(off[0] || 0); dy.set(off[1] || 0);
+    ow.set(item.outline_width ?? -1);
+    place.value = item.place || 'below';
+    gap.setDisabled((item.place || 'below') === 'over');
+    fill.set(item.fill || ''); outline.set(item.outline || '');
+  };
+  return { el, show };
+}
+function drawTexts(force) {
+  if (!textsBox || !studio.S) return;
+  const list = studio.S.texts || [];
+  if (force || list.length !== textCards.length) {
+    clear(textsBox);
+    textCards = list.map((_, i) => textCard(i));
+    for (const c of textCards) textsBox.append(c.el);
+  }
+  list.forEach((item, i) => textCards[i].show(typeof item === 'string' ? { text: item } : item));
 }
 const sampleText = () => (((studio.S && studio.S.text) || 'Schem Gen').split('\n')[0].trim() || 'Schem Gen').slice(0, 40);
 function refreshFonts() {   // every row redraws with the words being typed (only the rows in view are fetched)
@@ -133,6 +223,7 @@ function buildPicture(pane, s) {
   const f = s.form;
   picBox = h('div');
   const colour = x => !!x.image && x.image_mode === 'colour';
+  const both = x => !!x.image && !!(x.text || '').trim();
   pane.append(
     h('section', { class: 'group' }, h('div', { class: 'gh' }, h('h3', null, 'Picture')), picBox,
       f.text({ key: 'image', label: 'Or a file path', placeholder: '/path/to/picture.png', wait: 600, help: 'Type the path of a picture on this computer instead of dropping it.' })),
@@ -141,12 +232,25 @@ function buildPicture(pane, s) {
       f.slider({ key: 'image_threshold', label: 'Ink cut-off', min: 0.02, max: 0.98, step: 0.01, visible: x => x.image_mode === 'stencil', enabled: x => !!x.image, help: 'Pixels darker than this become blocks.' }),
       f.toggle({ key: 'image_invert', label: 'Use the light parts instead', visible: x => x.image_mode === 'stencil', enabled: x => !!x.image }),
       f.number({ key: 'image_size', label: 'Picture size', min: 0, max: 2000, unit: 'blocks', enabled: x => !!x.image, help: 'Size of the picture along the side you set on the Text tab. 0 = the same as the design.' }),
-      f.number({ key: 'text_offset', index: 0, label: 'Move text right', min: -4000, max: 4000, unit: 'blocks', visible: x => !!x.image && !!(x.text || '').trim() }),
-      f.number({ key: 'text_offset', index: 1, label: 'Move text down', min: -4000, max: 4000, unit: 'blocks', visible: x => !!x.image && !!(x.text || '').trim() }),
     ]),
+    f.group('Where the picture and text go', () => [
+      f.select({ key: 'image_place', label: 'Picture goes', options: [['behind', 'Behind the text'], ['left', 'Left of the text'], ['right', 'Right of the text'], ['above', 'Above the text'], ['below', 'Below the text']], enabled: both,
+        help: 'Where the picture sits next to the main text: behind it, or beside it on one side.' }),
+      f.number({ key: 'image_gap', label: 'Gap', min: -500, max: 500, unit: 'blocks', enabled: x => both(x) && x.image_place !== 'behind', help: 'Blocks between the picture and the text.' }),
+      f.number({ key: 'image_offset', index: 0, label: 'Move picture right', min: -4000, max: 4000, unit: 'blocks', enabled: x => !!x.image }),
+      f.number({ key: 'image_offset', index: 1, label: 'Move picture down', min: -4000, max: 4000, unit: 'blocks', enabled: x => !!x.image }),
+      f.number({ key: 'text_offset', index: 0, label: 'Move text right', min: -4000, max: 4000, unit: 'blocks', enabled: x => !!(x.text || '').trim() }),
+      f.number({ key: 'text_offset', index: 1, label: 'Move text down', min: -4000, max: 4000, unit: 'blocks', enabled: x => !!(x.text || '').trim() }),
+    ], { note: 'Negative numbers move left or up. Extra texts (Text tab, “More text”) have their own places.' }),
+    f.group('Stencil blocks', () => [
+      blockRow(s, 'image_fill', 'Made of', 'The block the stencil picture is built from.', 'Same as the letters', true, { enabled: x => !!x.image && x.image_mode === 'stencil' }),
+      blockRow(s, 'image_outline', 'Outline', 'A border around the picture.', 'Same as the letters', true, { enabled: x => !!x.image }),
+      f.number({ key: 'image_outline_width', label: 'Outline width', min: -1, max: 50, unit: 'blocks', enabled: x => !!x.image, help: '−1 = the same width as the letters’ outline. 0 = no outline on the picture.' }),
+    ], { note: 'The outline also applies to a coloured picture.' }),
     f.group('Picture colours', () => [
-      f.select({ key: 'palette', label: 'Palette', enabled: colour, help: 'The blocks a coloured picture may use.',
+      f.select({ key: 'palette', label: 'Palette', enabled: x => colour(x) && !(x.image_blocks || []).length, help: 'The blocks a coloured picture may use, unless you choose your own below.',
         options: [{ group: 'Your palettes', options: s.cat.palettes.filter(p => p.yours).map(p => [p.name, p.name]) }, { group: 'Built in', options: s.cat.palettes.filter(p => !p.yours).map(p => [p.name, p.name]) }].filter(g => g.options.length) }),
+      buildPicBlocks(s),
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0, enabled: colour, help: 'Rounds each colour before matching. Lower is flatter; 0 turns rounding off.' }),
       f.seg({ key: 'dither_mode', label: 'Dithering', options: [['off', 'Off'], ['ordered', 'Pattern'], ['random', 'Random']], enabled: colour, help: 'Mixes neighbouring blocks so in-between colours look right from a distance.' }),
       f.slider({ key: 'dither_magnitude', label: 'Dither strength', min: 0, max: 64, step: 1, enabled: x => colour(x) && x.dither_mode !== 'off' }),
@@ -163,6 +267,50 @@ function drawPicture() {
     button('Change', { cls: 'sm', onclick: choosePicture }), button('Remove', { cls: 'sm danger', onclick: () => { studio.change({ image: '' }); studio.form.sync(); } })));
   else picBox.append(h('div', { class: 'dropbox', onclick: choosePicture }, icon('image'), h('div', null, h('b', null, 'Drop a picture anywhere on this page'), h('div', null, 'or click to choose a PNG or JPG'))));
 }
+// The blocks a coloured picture may use: a palette, or blocks picked one by one
+function picSet() { return new Set((studio.S.image_blocks || []).map(fullName)); }
+function setPicBlocks(set) { studio.change({ image_blocks: [...set] }); studio.form.sync(); drawPicBlocks(); }
+function buildPicBlocks(s) {
+  picNote = h('div', { class: 'note' });
+  picGrid = blockGrid({ blocks: s.blocks, mode: 'toggle', isOn: n => picSet().has(n),
+    onClick: n => { const set = picSet(); if (set.has(n)) set.delete(n); else set.add(n); setPicBlocks(set); } });
+  picGrid.grid.style.height = '220px';
+  const paste = () => {
+    const box = h('textarea', { rows: 8, placeholder: 'stone\noak_planks, white_wool\nminecraft:obsidian', spellcheck: 'false' });
+    const use = replace => () => {
+      const names = box.value.split(/[\s,]+/).filter(Boolean).map(fullName), known = names.filter(n => studio.blocks.has(n));
+      if (!known.length) { toast('None of those are blocks this atlas knows', { kind: 'err' }); return true; }
+      const set = replace ? new Set() : picSet(); for (const n of known) set.add(n);
+      setPicBlocks(set);
+      toast(`${known.length} block${known.length === 1 ? '' : 's'} for the picture` + (names.length > known.length ? `; ${names.length - known.length} not recognised` : ''), { kind: 'ok' });
+    };
+    modal({ title: 'Blocks for the picture', body: [h('p', { class: 'note' }, 'Block names separated by spaces, commas or new lines. “minecraft:” is optional.'), box],
+      actions: [{ label: 'Cancel', kind: 'ghost' }, { label: 'Add these', run: use(false) }, { label: 'Use only these', kind: 'primary', run: use(true) }] });
+  };
+  const usedNow = () => {   // the blocks the picture uses right now (palette matches), as a starting point
+    const text = new Set(BLOCK_KEYS.flatMap(k => parseMix(studio.S[k]).map(m => m.name)));
+    const used = (studio.state.report || []).map(r => r.id).filter(n => !text.has(n) && studio.blocks.has(n));
+    if (!used.length) { toast('The picture does not use any blocks yet', { kind: 'err' }); return; }
+    setPicBlocks(new Set(used));
+  };
+  const el = h('div', { style: { display: 'grid', gap: '6px' } },
+    h('b', null, 'Or choose the blocks yourself'),
+    h('div', { class: 'row wrap', style: { gap: '4px' } },
+      button('Start from what it uses', { cls: 'sm', tip: 'Pick the blocks the picture is made of now, then switch some off', onclick: usedNow }),
+      button('Paste…', { cls: 'sm', ic: 'paste', onclick: paste }),
+      button('Use the palette', { cls: 'sm', tip: 'Forget the blocks picked here', onclick: () => setPicBlocks(new Set()) })),
+    picNote, h('div', { class: 'row' }, picGrid.search, picGrid.orderBtn), picGrid.chips, picGrid.grid);
+  drawPicBlocks();
+  return el;
+}
+function drawPicBlocks() {
+  if (!picGrid || !studio.S) return;
+  const n = (studio.S.image_blocks || []).length;
+  picNote.textContent = n ? `The picture uses only the ${n} block${n === 1 ? '' : 's'} switched on below (the palette is ignored).`
+    : `Nothing picked: the picture uses the “${studio.S.palette}” palette. Click blocks below to use only those instead.`;
+  picGrid.draw();
+}
+
 async function choosePicture() { const files = await pickFiles({ multiple: false, accept: 'image/*' }); if (files.length) sendPicture(files[0][1]); }
 function sendPicture(file) {
   const r = new FileReader();

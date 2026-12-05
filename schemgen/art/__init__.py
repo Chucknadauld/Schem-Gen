@@ -20,9 +20,10 @@ from .._types import F32, BoolArray
 from ..atlas import Atlas
 from ..blockgrid import AIR, BlockGrid
 from ..config import ArtConfig, Config
-from ..palette import Palette
+from ..constants import namespace_block
+from ..palette import Palette, resolve_palette
 from ..voxelgrid import VoxelGrid
-from .canvas import BlockPick, Canvas, compose
+from .canvas import BlockPick, Canvas, compose, text_item
 from .fonts import resolve_font
 from .place import SQUASH_DIAGONAL, is_diagonal, normalise_corner, normalise_facing, place
 
@@ -73,6 +74,12 @@ def colour_block_mapper(cfg: Config, atlas: Atlas, palette: Palette) -> Any:
     return mapper
 
 
+def picture_palette(a: ArtConfig, atlas: Atlas, palette: Palette) -> Palette:
+    """The blocks a colour picture may use: `image_blocks` when set, else the palette."""
+    blocks = [namespace_block(str(n).strip()) for n in a.image_blocks or [] if str(n).strip()]
+    return resolve_palette({"name": "picture blocks", "include": blocks}, atlas) if blocks else palette
+
+
 def build_canvas(cfg: Config, atlas: Atlas | None = None, palette: Palette | None = None) -> Canvas:
     a: ArtConfig = cfg.art
     font_path = resolve_font(a.font) if a.text.strip() else None
@@ -91,10 +98,17 @@ def build_canvas(cfg: Config, atlas: Atlas | None = None, palette: Palette | Non
             from ..pipeline import load_atlas_and_palette
 
             atlas, palette = load_atlas_and_palette(cfg)
+        palette = picture_palette(a, atlas, palette)
         mapper = colour_block_mapper(cfg, atlas, palette)
+    item_fonts = []
+    for raw in a.texts or []:
+        item = text_item(raw, a)
+        item_fonts.append(resolve_font(item["font"]) if item["font"] and str(item["text"]).strip() else None)
+    if font_path is None and any(str(text_item(raw, a)["text"]).strip() for raw in a.texts or []):
+        font_path = resolve_font(a.font)  # the other texts follow the main font
     rng = np.random.default_rng(int(cfg.seed))
     canvas = compose(a, font_path=font_path, colour_blocks=mapper, rng=rng, squash=squash, rotate45=rotate45,
-                     image_path=image_path)  # fmt: skip
+                     image_path=image_path, item_fonts=item_fonts)  # fmt: skip
     canvas.info["font"] = str(font_path.name) if a.text.strip() and font_path is not None else ""
     return canvas
 
