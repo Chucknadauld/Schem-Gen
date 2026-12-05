@@ -51,13 +51,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "saturation": 1.0,
     "gamma": 1.0,
     "auto_levels": False,
-    "quantise": 32,
     "light": False,  # shine a lamp on the model (voxel modifier `light`)
     "light_azimuth": -35.0,
     "light_elevation": 35.0,
     "light_strength": 0.4,
     "light_occlusion": 0.5,
     "light_shadows": True,
+    "quantise": 32,
     "dither_mode": "ordered",
     "dither_magnitude": 32,
     "kmeans": 0,
@@ -68,9 +68,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "light_threshold": 1,
     "min_blocks": 0,
     "colour_space": "rgb",
-    "palette": {"name": "all", "blocks": [], "bias": {}},
     "match": "auto",  # colour | brightness | auto (brightness for 2–3 block palettes)
     "balance": 0.0,
+    "palette": {"name": "all", "blocks": [], "bias": {}},
     "pose": None,  # {"name": label or None, "local": {joint: [x, y, z, w]}}: see schemgen.pose
     "rig": None,  # marker positions of a hand-placed skeleton (models that came without one)
     "pose_keep_scale": True,  # `size` keeps meaning the unposed model's size
@@ -133,7 +133,6 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
                     s[k] = float(params[k])
         elif name == "auto_levels":
             s["auto_levels"] = True
-        elif name == "kmeans":
         elif name == "light":
             s["light"] = True
             for k in ("azimuth", "elevation", "strength", "occlusion"):
@@ -141,6 +140,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
                     s[f"light_{k}"] = float(params[k])
             if "shadows" in params:
                 s["light_shadows"] = bool(params["shadows"])
+        elif name == "kmeans":
             s["kmeans"] = int(params.get("clusters", 0))
         elif name == "hollow_fill" and params.get("mode", "fill") == "hollow":
             s["hollow"] = True
@@ -195,7 +195,6 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         multisample=bool(s["multisample"]),
     )
     mods: list[Any] = []
-    if s.get("auto_levels"):
     if s.get("light"):  # first: the shading is part of the model's colours from here on
         mods.append(
             {
@@ -208,6 +207,7 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
                 }
             }
         )
+    if s.get("auto_levels"):
         mods.append({"auto_levels": {}})
     adj = {
         k: float(s[k])
@@ -252,9 +252,9 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         light_threshold=int(s["light_threshold"]),
         colour_space=str(s["colour_space"]),
         bias={namespace_block(k): float(v) for k, v in (pal.get("bias") or {}).items()},
-    )
         match=str(s.get("match", "auto")),
         balance=float(s.get("balance", 0.0)),
+    )
     return cfg
 
 
@@ -450,8 +450,8 @@ class StudioSession:
         self.exports: list[str] = []
         self.warnings: list[str] = []
         self.stock: dict[str, int] = {}  # owned count per item when the palette carries stock
-        self.scan: dict[str, Any] = dict(NO_SCAN)
         self.tone = False  # blocks are matched by brightness (2–3 block palettes)
+        self.scan: dict[str, Any] = dict(NO_SCAN)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
         self.defaults: dict[str, Any] | None = None
@@ -701,8 +701,8 @@ class StudioSession:
         self.blocks = bg
         self.warnings = list(dict.fromkeys(palette.warnings + bg.warnings))
         self.stock = dict(palette.stock)
-        assert self.model is not None
         self.tone = match_mode(assign_settings(cfg), len(palette.blocks)) == "brightness"
+        assert self.model is not None
         self.report = build_report(bg, self.model.stem)
         self.payload = face_payload(bg, self.atlas)
         if not s["palette"].get("blocks"):
@@ -824,8 +824,8 @@ class StudioSession:
             "dims": [int(d) for d in self.blocks.dims] if self.blocks is not None else None,
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
-            "warnings": self.warnings,
             "tone": self.tone,
+            "warnings": self.warnings,
             "exports": self.exports,
             "scan": self.scan,
             "install_dir": str(self.install_dir()),
