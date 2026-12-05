@@ -204,17 +204,21 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         multisample=bool(s["multisample"]),
     )
     mods: list[Any] = []
-    if float(s.get("cut_below", 0)) > 0 or float(s.get("cut_above", 0)) > 0:  # first: the rest sees the cut
-        mods.append(
-            {
-                "cut": {
-                    "below": float(s.get("cut_below", 0)),
-                    "above": float(s.get("cut_above", 0)),
-                    "cap": bool(s.get("cut_cap", True)),
-                    "tidy": bool(s.get("cut_tidy", True)),
-                }
+    cut: dict[str, Any] | None = None
+    if float(s.get("cut_below", 0)) > 0 or float(s.get("cut_above", 0)) > 0:
+        cut = {
+            "cut": {
+                "below": float(s.get("cut_below", 0)),
+                "above": float(s.get("cut_above", 0)),
+                "cap": bool(s.get("cut_cap", True)),
+                "tidy": bool(s.get("cut_tidy", True)),
             }
-        )
+        }
+    # A closed cut goes first, so the rest sees the cut shape. An open cut on a hollow build goes
+    # last, after hollowing: a filled-in model would otherwise show its solid inside as a floor.
+    cut_last = cut is not None and not cut["cut"]["cap"] and bool(s.get("hollow"))
+    if cut is not None and not cut_last:
+        mods.append(cut)
     if s.get("light"):  # first: the shading is part of the model's colours from here on
         mods.append(
             {
@@ -244,6 +248,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         mods.append({"kmeans": {"clusters": int(s["kmeans"]), "seed": base.seed}})
     if s.get("hollow"):
         mods.append({"hollow_fill": {"mode": "hollow"}})
+    if cut is not None and cut_last:
+        mods.append(cut)
     cfg.voxel_modifiers = mods
     # "lowest block count": types the build would use fewer times than this are merged away
     cfg.block_modifiers = [m for m in cfg.block_modifiers if not _is_merge_rare(m)]

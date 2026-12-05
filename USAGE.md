@@ -40,7 +40,7 @@ The panel on the right has five tabs:
 
 | tab | what is there |
 |---|---|
-| **Shape** | Size and which side it measures, "find the best size near this", each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; cut off the bottom or top (e.g. the legs, for a bust: a flat cut at one layer, the opening closed, loose bits removed); hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
+| **Shape** | Size and which side it measures, "find the best size near this", each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; cut off the bottom or top (e.g. the legs, for a bust: a flat cut at one layer, with or without a floor over the cut, loose bits removed); hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
 | **Pose** | Bend the model at its joints (see [Posing](#posing)): ready-made poses, dragging joints, rotation rings, mirroring, your own saved poses; adding a skeleton to a model that has none. |
 | **Colour** | Brightness, contrast, saturation, gamma, auto levels; colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
 | **Blocks** | The palette: pick a ready-made one, then click blocks on or off (right-click selects one without changing it). Search, filter by family, sort by colour. For the selected block, a "use it less / more" slider (the per-block bias). The ⋯ saves the palette, pastes a list of block names, or copies it. Below: calm textures (smoothness), falling blocks, fewest of a kind, and advanced matching. |

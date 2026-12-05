@@ -103,3 +103,17 @@ def test_studio_cut_settings_round_trip_and_run_first():
         "cut_below": 0.45, "cut_above": 0.05, "cut_cap": False, "cut_tidy": False}  # fmt: skip
     plain = settings_to_config(dict(DEFAULT_SETTINGS), Config())
     assert not any("cut" in m for m in plain.voxel_modifiers)
+
+
+def test_open_cut_on_a_filled_hollow_build_has_no_floor():
+    s = dict(DEFAULT_SETTINGS, cut_below=0.3, cut_cap=False, hollow=True, fill_interior=True, quantise=0.0)
+    s["dither_mode"] = "off"
+    mods = settings_to_config(s, Config()).voxel_modifiers
+    assert [next(iter(m)) for m in mods] == ["hollow_fill", "cut"]  # hollowed first, then cut
+    solid = _grid(np.ones((10, 10, 10), bool))  # a model with its inside filled
+    out = apply_voxel_modifiers(solid, mods)
+    assert len(_layer(out, 3)) == 36  # only the walls reach the cut
+    closed = dict(s, cut_cap=True)
+    cmods = settings_to_config(closed, Config()).voxel_modifiers
+    assert next(iter(cmods[0])) == "cut"
+    assert len(_layer(apply_voxel_modifiers(solid, cmods), 3)) == 100  # with the floor
