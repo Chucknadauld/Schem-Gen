@@ -9,6 +9,8 @@ const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
 let toneNote = null, lastTone = false;
+let fullH = 0, cutNote = null;
+const cutFields = [];   // the two cut sliders: their range follows the model's height
 let uploading = null, msgKey = null, msgNode = null, scanKey = '', shownAnyway = null;
 
 let studio = null, pose = null;
@@ -36,7 +38,7 @@ await createStudio({
     return patch;
   },
   onAdopt: S => { readPalette(S); if (pose) pose.onSettings(S); },
-  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); drawToneNote(); },
+  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); drawToneNote(); drawCut(); },
   onTab: id => { if (pose) pose.onTab(id); },
   onState,
   onFiles: files => openModelFiles(files),
@@ -118,6 +120,15 @@ function buildShape(pane, s) {
       f.toggle({ key: 'swap_yz', label: 'Stand it up (model is Z-up)', help: 'Many STL files (Thingiverse and friends) treat Z as up and come in lying on their back. This stands them up. Leave it off for .glb files.' }),
       f.seg({ key: 'mirror', label: 'Mirror', options: [['', 'Off'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']], help: 'Flip the model along one axis.' }),
     ]),
+    f.group('Cut off', () => [
+      cutSlider(f, 'cut_below', 'Cut off the bottom', 'cut_above', 'Blocks to take off the bottom of the model, such as the legs for a bust. The cut is flat, at one exact layer.'),
+      cutSlider(f, 'cut_above', 'Cut off the top', 'cut_below', 'Blocks to take off the top of the model.'),
+      cutNote = h('div', { class: 'sub' }),
+      f.toggle({ key: 'cut_cap', label: 'Close the cut', enabled: hasCut,
+        help: 'Covers the opening the cut leaves with one flat layer of blocks, coloured like the edge of the cut, so you do not see into a hollow model.' }),
+      f.toggle({ key: 'cut_tidy', label: 'Remove loose bits', enabled: hasCut,
+        help: 'Takes away small pieces the cut leaves floating, such as the fingertips of a hand that hung below the cut. Parts that were separate all along stay.' }),
+    ]),
     f.group('Inside', () => [
       f.toggle({ key: 'hollow', label: 'Hollow: keep only the outer shell', help: 'Removes every block that cannot be seen from outside. The fewest blocks to gather and place.' }),
       f.toggle({ key: 'fill_interior', label: 'Fill the inside solid', help: 'Fills closed-off spaces inside the model with blocks. With Hollow also on you get one clean outer shell with nothing inside.' }),
@@ -128,6 +139,23 @@ function buildShape(pane, s) {
       f.toggle({ key: 'multisample', label: 'Smooth texture sampling', help: 'Averages 16 texture samples per block: less speckle, slightly softer. Off is faster and noisier.' }),
     ], { id: 'shape-adv', collapsed: true }),
     h('p', { class: 'note' }, 'Changes on this tab rebuild the shape when you let go, which takes a few seconds on big models. Colour and block changes are near-instant.'));
+}
+
+function hasCut(x) { return +x.cut_below > 0 || +x.cut_above > 0; }
+// Stored as a share of the height, so the cut stays at the knees when the size changes; shown in blocks.
+function cutSlider(f, key, label, other, help) {
+  const fld = { key, label, help, min: 0, max: 100, nmax: 10000, step: 1, unit: 'blocks', live: false, enabled: () => fullH > 0,
+    view: v => Math.round(+v * fullH),
+    model: b => { if (!fullH) return 0; const left = fullH - 1 - Math.round(+(studio.S[other] || 0) * fullH); return clamp(Math.round(b), 0, Math.max(0, left)) / fullH; } };
+  cutFields.push(fld);
+  return f.slider(fld);
+}
+function drawCut(st) {
+  if (st && st.full_height) fullH = st.full_height;
+  for (const fld of cutFields) { const r = fld.row && fld.row.querySelector('input[type=range]'); if (r && fullH && +r.max !== fullH - 1) { r.max = fullH - 1; studio.form.sync(); } }
+  if (!cutNote || !studio.S) return;
+  const S = studio.S, lo = Math.round(+S.cut_below * fullH), hi = Math.round(+S.cut_above * fullH);
+  cutNote.textContent = !fullH ? '' : hasCut(S) ? `Keeps ${fullH - lo - hi} of the model’s ${fullH} layers.` : `The model is ${fullH} blocks tall. Nothing is cut off.`;
 }
 
 // ---- Colour -----------------------------------------------------------------------------------
@@ -141,7 +169,6 @@ function buildColour(pane, s) {
       f.slider({ key: 'gamma', label: 'Gamma', min: 0.3, max: 3, step: 0.01, help: 'Lifts or darkens the mid-tones without clipping black and white.' }),
       f.toggle({ key: 'auto_levels', label: 'Auto levels', help: 'Stretches the colours so the darkest becomes black and the lightest white. Good for washed-out models.' }),
     ], { note: 'These change the model’s own colours before blocks are matched to them.' }),
-    f.group('Simplify', () => [
     f.group('Light & shadows', () => [
       f.toggle({ key: 'light', label: 'Shine a light on it', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
       f.slider({ key: 'light_azimuth', label: 'Light from', min: -180, max: 180, step: 5, unit: '°', enabled: x => !!x.light,
@@ -151,13 +178,14 @@ function buildColour(pane, s) {
       f.slider({ key: 'light_occlusion', label: 'Darken creases', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'Darkens folds, armpits and gaps between parts (ambient occlusion).' }),
       f.toggle({ key: 'light_shadows', label: 'Cast shadows', enabled: x => !!x.light, help: 'Parts between the light and the surface throw a shadow on it (an arm on the body, hair on the neck).' }),
     ], { id: 'light', collapsed: false }),
+    f.group('Simplify', () => [
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0,
         help: 'Rounds each colour to this many steps per channel before matching (quantise). Lower gives a flatter, poster look; 0 turns rounding off.' }),
       f.seg({ key: 'dither_mode', label: 'Dithering', options: [['off', 'Off'], ['ordered', 'Pattern'], ['random', 'Random']],
         help: 'Mixes neighbouring blocks so in-between colours look right from a distance.' }),
       f.slider({ key: 'dither_magnitude', label: 'Dither strength', min: 0, max: 64, step: 1, enabled: x => x.dither_mode !== 'off' }),
-      f.slider({ key: 'kmeans', label: 'Limit colours', min: 0, max: 64, step: 1, off: 0,
       toneNote = h('div', { class: 'sub', hidden: true }),
+      f.slider({ key: 'kmeans', label: 'Limit colours', min: 0, max: 64, step: 1, off: 0,
         help: 'Reduces the model to this many colours before matching (k-means). Fewer colours usually means fewer block types. 0 = no limit.' }),
     ]));
 }
@@ -240,11 +268,11 @@ function buildBlocks(pane, s) {
           { label: 'Invert them', ic: 'reset', run: bulk(n => (sel.has(n) ? sel.delete(n) : sel.add(n))) }]) })),
       grid.grid, detail),
     f.group('Matching', () => [
-      f.slider({ key: 'smoothness', label: 'Calm textures', min: 0, max: 2, step: 0.01,
       f.select({ key: 'match', label: 'Match blocks by', options: [['auto', 'Auto'], ['colour', 'Colour'], ['brightness', 'Brightness (two-block look)']],
         help: 'Colour picks the closest-coloured block. Brightness ranks your blocks from dark to light and gives the darker parts of the model the darker block, so two blocks that look alike (obsidian and crying obsidian) still split the model into shadow and light. Auto uses brightness when the palette has 2 or 3 blocks.' }),
       f.slider({ key: 'balance', label: 'Dark ↔ light', min: -1, max: 1, step: 0.05, enabled: x => x.match !== 'colour',
         help: 'Brightness matching only. 0 splits the model evenly; lower uses more of the darker block, higher more of the lighter one.' }),
+      f.slider({ key: 'smoothness', label: 'Calm textures', min: 0, max: 2, step: 0.01,
         help: 'Higher prefers even-looking blocks (concrete, wool) over busy ones (ores, gravel), giving up a little colour accuracy (smoothness). 0 = closest colour, whatever the texture.' }),
       f.select({ key: 'fallable', label: 'Sand, gravel…', help: 'Blocks that fall: sand, gravel, concrete powder, anvils. A block that would land on air is never left hanging unless you choose “Use them anyway”.',
         options: [['replace_falling', 'Swap the ones that would fall'], ['replace_fallable', 'Never use them'], ['do_nothing', 'Use them anyway']] }),
@@ -305,7 +333,6 @@ function pasteBlocks() {
 }
 
 // ---- things that follow the server's state ----------------------------------------------------
-function onState(st) {
 function drawToneNote(tone) {
   if (tone != null) lastTone = tone;
   if (!toneNote || !studio.S) return;
@@ -314,8 +341,10 @@ function drawToneNote(tone) {
   if (noisy) put(toneNote, 'Blocks are matched by brightness here: strong dithering turns skin into speckle. 0–10 keeps it clean. ',
     button('Use 8', { cls: 'sm', onclick: () => { studio.change({ dither_magnitude: 8 }); studio.form.sync(); drawToneNote(); } }));
 }
-  if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
+function onState(st) {
   drawToneNote(!!st.tone);
+  drawCut(st);
+  if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
   if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';
   const sc = st.scan || { results: [] }, key = JSON.stringify(sc);
   if (scanBtn) scanBtn.disabled = !!sc.running || !!(studio.S && studio.S.unlink) || !st.model_path;
