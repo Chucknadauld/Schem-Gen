@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -390,6 +390,85 @@ def _shift(mask: BoolArray, dx: int, dy: int) -> BoolArray:
     return out
 
 
+TEXT_ITEM: dict[str, Any] = {
+    "text": "",
+    "font": "",  # "" = the main font
+    "height": 0,  # blocks, outline included (0 = a third of the main height)
+    "fill": "",  # "" = the main fill
+    "outline": "",  # "" = the main outline
+    "outline_width": -1,  # -1 = the main outline width
+    "place": "below",  # below | above | left | right | over: next to everything before it
+    "gap": 2,  # blocks between it and what it is placed next to
+    "offset": [0, 0],  # then move it: right, down
+    "align": "",  # "" = the main alignment
+    "weight": None,  # None = the main boldness
+    "letter_spacing": None,
+    "line_spacing": None,
+}
+ITEM_PLACES = ("below", "above", "left", "right", "over")
+IMAGE_PLACES = ("behind", "left", "right", "above", "below")
+
+
+def text_item(raw: Any, art: Any) -> dict[str, Any]:
+    """One entry of `art.texts` with every key filled in (blanks follow the main text)."""
+    if isinstance(raw, str):
+        raw = {"text": raw}
+    if not isinstance(raw, dict):
+        raise ValueError(f"art.texts: expected a mapping per text, got {type(raw).__name__}")
+    unknown = sorted(set(raw) - set(TEXT_ITEM))
+    if unknown:
+        raise ValueError(f"art.texts: unknown key(s) {', '.join(unknown)} (known: {', '.join(TEXT_ITEM)})")
+    item = {**TEXT_ITEM, **{k: v for k, v in raw.items() if v is not None}}
+    place = str(item["place"])
+    item["place"] = {"center": "over", "centre": "over", "behind": "over"}.get(place, place)
+    if item["place"] not in ITEM_PLACES:
+        raise ValueError(f"art.texts: place must be one of {', '.join(ITEM_PLACES)}, got {item['place']!r}")
+    for key in ("weight", "letter_spacing", "line_spacing"):
+        if item[key] is None:
+            item[key] = getattr(art, key)
+    item["align"] = item["align"] or art.align
+    item["offset"] = [int(x) for x in (list(item["offset"] or []) + [0, 0])[:2]]
+    return item
+
+
+@dataclass
+class _Layer:
+    mask: BoolArray
+    owner: int  # 1 = picture, 2 = main text, 3 + i = art.texts[i]
+    ids: I32 | None = None  # main text: letter ids
+    colours: F32 | None = None  # colour picture
+    r: int = 0
+    c: int = 0
+
+    @property
+    def box(self) -> tuple[int, int, int, int]:
+        return self.r, self.c, self.r + self.mask.shape[0], self.c + self.mask.shape[1]
+
+
+PICTURE, MAIN_TEXT = 1, 2
+
+
+def _next_to(box: tuple[int, int, int, int], h: int, w: int, place: str, gap: int) -> tuple[int, int]:
+    """Top-left corner for an h×w item placed `place` of `box` (centred on the other axis)."""
+    r0, c0, r1, c1 = box
+    cr, cc = r0 + (r1 - r0 - h) // 2, c0 + (c1 - c0 - w) // 2
+    if place == "below":
+        return r1 + gap, cc
+    if place == "above":
+        return r0 - gap - h, cc
+    if place == "left":
+        return cr, c0 - gap - w
+    if place == "right":
+        return cr, c1 + gap
+    return cr, cc  # behind / over: centred
+
+
+def _union(layers: list[_Layer]) -> tuple[int, int, int, int]:
+    boxes = [lay.box for lay in layers]
+    r0, c0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    return r0, c0, max(b[2] for b in boxes), max(b[3] for b in boxes)
+
+
 def compose(
     art: Any,
     *,
@@ -399,9 +478,11 @@ def compose(
     squash: float = 1.0,
     rotate45: bool = False,
     image_path: Path | None = None,
+    item_fonts: Sequence[Path | PixelFont | None] = (),
 ) -> Canvas:
     """Build the design described by an `ArtConfig`. `colour_blocks` turns picture colours into
-    block names (only needed for `image_mode: colour`)."""
+    block names (only needed for `image_mode: colour`); `item_fonts` holds the font of every
+    entry of `art.texts` (None = `font_path`)."""
     names = [AIR]
     warnings: list[str] = []
     info: dict[str, Any] = {}
@@ -415,9 +496,22 @@ def compose(
     want_h = int(art.height) - trim_ow if (stretch or not by_width) else None
     if (want_w is not None and want_w < 1) or (want_h is not None and want_h < 1):
         raise ValueError(f"the size leaves no room inside a {ow}-block outline")
+    fill_pick = BlockPick.parse(art.fill)
+    if fill_pick is None:
+        raise ValueError("fill block is empty")
+
+    # what each part is made of: owner → (fill, outline, outline width)
+    image_outline = BlockPick.parse(getattr(art, "image_outline", "")) or outline
+    image_ow = int(getattr(art, "image_outline_width", -1))
+    image_ow = (image_ow if image_ow >= 0 else int(art.outline_width)) if image_outline else 0
+    parts: dict[int, tuple[BlockPick, BlockPick | None, int]] = {
+        PICTURE: (BlockPick.parse(getattr(art, "image_fill", "")) or fill_pick, image_outline, image_ow),
+        MAIN_TEXT: (fill_pick, outline, ow),
+    }
+    layers: list[_Layer] = []
+
     text = (art.text or "").strip("\n")
-    tmask: BoolArray | None = None
-    tids: I32 | None = None
+    main: _Layer | None = None
     if text.strip():
         tmask, tids = text_mask(
             text, font_path, want_h, width=want_w, weight=float(art.weight), align=art.align,
@@ -435,79 +529,139 @@ def compose(
                     f"{pf.name} only comes in whole multiples of its own size, so the text is {got} blocks "
                     f"{axis} instead of {want} (tick stretch to force it, or use a TrueType font)"
                 )
-    imask: BoolArray | None = None
-    icol: F32 | None = None
+        if tmask.size:
+            main = _Layer(tmask, MAIN_TEXT, ids=tids)
+    picture: _Layer | None = None
     if image_path is not None:
-        iw, ih = want_w, want_h
+        ptrim = 2 * image_ow if outside else 0
+        iw = int(art.width) - ptrim if want_w is not None else None
+        ih = int(art.height) - ptrim if want_h is not None else None
         if int(art.image_size) > 0:  # picture size along the driving axis
             if by_width:
                 iw, ih = int(art.image_size), None
             else:
                 iw, ih = None, int(art.image_size)
         imask, icol = image_layer(
-            image_path, ih, width=iw, mode=art.image_mode, threshold=float(art.image_threshold),
-            invert=bool(art.image_invert), weight=float(art.weight), squash=squash, rotate45=rotate45,
+            image_path, max(1, ih) if ih is not None else None, width=max(1, iw) if iw is not None else None,
+            mode=art.image_mode, threshold=float(art.image_threshold), invert=bool(art.image_invert),
+            weight=float(art.weight), squash=squash, rotate45=rotate45,
         )  # fmt: skip
         info["image_size"] = [int(imask.shape[1]), int(imask.shape[0])]
-    if tmask is None and imask is None:
+        if imask.size:
+            picture = _Layer(imask, PICTURE, colours=icol)
+
+    # -- lay the parts out: the text first, the picture next to it, then the other texts ----------
+    if main is not None:
+        layers.append(main)
+    if picture is not None:
+        place_ = str(getattr(art, "image_place", "behind") or "behind")
+        if place_ not in IMAGE_PLACES:
+            raise ValueError(f"image_place must be one of {', '.join(IMAGE_PLACES)}, got {place_!r}")
+        if main is not None:
+            ph, pw = picture.mask.shape
+            picture.r, picture.c = _next_to(main.box, ph, pw, place_, int(getattr(art, "image_gap", 2)))
+        off = [int(x) for x in (list(getattr(art, "image_offset", None) or []) + [0, 0])[:2]]
+        picture.r += off[1]
+        picture.c += off[0]
+        layers.insert(0, picture)  # the text is drawn over the picture
+    if main is not None:
+        off = [int(x) for x in (list(art.text_offset) + [0, 0])[:2]]
+        main.r += off[1]
+        main.c += off[0]
+    items = [text_item(raw, art) for raw in (getattr(art, "texts", None) or [])]
+    item_sizes: list[list[int]] = []
+    for i, item in enumerate(items):
+        oid = MAIN_TEXT + 1 + i
+        ifill = BlockPick.parse(item["fill"]) or fill_pick
+        iout = BlockPick.parse(item["outline"]) or outline
+        iow = int(item["outline_width"])
+        iow = (iow if iow >= 0 else int(art.outline_width)) if iout else 0
+        parts[oid] = (ifill, iout, iow)
+        words = str(item["text"] or "").strip("\n")
+        if not words.strip():
+            item_sizes.append([0, 0])
+            continue
+        h_k = int(item["height"]) or max(3, int(art.height) // 3)
+        h_k -= 2 * iow if outside else 0
+        if h_k < 1:
+            raise ValueError(f"text {i + 2} is too small for its {iow}-block outline")
+        fp = item_fonts[i] if i < len(item_fonts) and item_fonts[i] is not None else font_path
+        kmask, _ids = text_mask(
+            words, fp, h_k, weight=float(item["weight"]), align=str(item["align"]),
+            line_spacing=float(item["line_spacing"]), letter_spacing=float(item["letter_spacing"]),
+            squash=squash, rotate45=rotate45,
+        )  # fmt: skip
+        item_sizes.append([int(kmask.shape[1]), int(kmask.shape[0])])
+        if not kmask.size:
+            continue
+        lay = _Layer(kmask, oid)
+        if layers:
+            kh, kw = kmask.shape
+            lay.r, lay.c = _next_to(_union(layers), kh, kw, str(item["place"]), int(item["gap"]))
+        lay.r += item["offset"][1]
+        lay.c += item["offset"][0]
+        layers.append(lay)
+    if items:
+        info["texts_size"] = item_sizes
+    if not layers:
         raise ValueError("nothing to draw: give some text and/or a picture")
 
-    # -- lay the layers out on one canvas (both centred; the text may be offset) ----------------
-    layers: list[tuple[BoolArray, int, int]] = []  # mask, row offset, col offset
-    th, tw = tmask.shape if tmask is not None else (0, 0)
-    ih_, iw = imask.shape if imask is not None else (0, 0)
-    H0, W0 = max(th, ih_), max(tw, iw)
-    off = [int(x) for x in (list(art.text_offset) + [0, 0])[:2]]
-    t_r, t_c = (H0 - th) // 2 + off[1], (W0 - tw) // 2 + off[0]
-    i_r, i_c = (H0 - ih_) // 2, (W0 - iw) // 2
-    r0 = min(0, t_r if tmask is not None else 0, i_r if imask is not None else 0)
-    c0 = min(0, t_c if tmask is not None else 0, i_c if imask is not None else 0)
-    r1 = max(H0, t_r + th if tmask is not None else 0, i_r + ih_ if imask is not None else 0)
-    c1 = max(W0, t_c + tw if tmask is not None else 0, i_c + iw if imask is not None else 0)
+    r0, c0, r1, c1 = _union(layers)
     H, W = r1 - r0, c1 - c0
     ink = np.zeros((H, W), dtype=bool)
-    text_cells = np.zeros((H, W), dtype=bool)
+    owner = np.zeros((H, W), dtype=np.int32)
     text_ids = np.zeros((H, W), dtype=np.int32)
     colour_cells = np.zeros((H, W), dtype=bool)
     colours = np.zeros((H, W, 4), dtype=np.float32)
-    if imask is not None:
-        sl = (slice(i_r - r0, i_r - r0 + ih_), slice(i_c - c0, i_c - c0 + iw))
-        ink[sl] |= imask
-        if icol is not None:
-            colour_cells[sl] |= imask
-            colours[sl][imask] = icol[imask]
-    if tmask is not None:
-        sl = (slice(t_r - r0, t_r - r0 + th), slice(t_c - c0, t_c - c0 + tw))
-        ink[sl] |= tmask
-        text_cells[sl] |= tmask
-        if tids is not None:
-            text_ids[sl][tmask] = tids[tmask]
-    colour_cells &= ~text_cells
-    del layers
+    for lay in layers:  # later layers cover earlier ones
+        h_, w_ = lay.mask.shape
+        sl = (slice(lay.r - r0, lay.r - r0 + h_), slice(lay.c - c0, lay.c - c0 + w_))
+        m = lay.mask
+        ink[sl] |= m
+        owner[sl][m] = lay.owner
+        text_ids[sl][m] = lay.ids[m] if lay.ids is not None else 0
+        colour_cells[sl][m] = lay.colours is not None
+        if lay.colours is not None:
+            colours[sl][m] = lay.colours[m]
 
     # -- block-level decoration -------------------------------------------------------------------
+    widths = np.zeros(MAIN_TEXT + 2 + len(items), dtype=np.float64)
+    for k, (_f, _o, w) in parts.items():
+        widths[k] = w
+    max_ow = int(widths.max())
     shadow = BlockPick.parse(art.shadow)
     sdx, sdy = [int(x) for x in (list(art.shadow_offset) + [0, 0])[:2]] if shadow else (0, 0)
     background = BlockPick.parse(art.background)
     padding = max(0, int(art.padding)) if background else 0
-    pad = (ow if outside else 0) + max(abs(sdx), abs(sdy)) + padding
+    pad = (max_ow if outside else 0) + max(abs(sdx), abs(sdy)) + padding
     if pad:
         ink = np.pad(ink, pad)
-        text_cells = np.pad(text_cells, pad)
+        owner = np.pad(owner, pad)
         text_ids = np.pad(text_ids, pad)
         colour_cells = np.pad(colour_cells, pad)
         colours = np.pad(colours, ((pad, pad), (pad, pad), (0, 0)))
-    if ow > 0:
+    letter_fills = _letter_picks(getattr(art, "letter_blocks", None))
+    letter_outlines = _letter_picks(getattr(art, "letter_outlines", None))
+    if max_ow > 0 or ((letter_fills or letter_outlines) and text_ids.any()):
+        # every outline block belongs to the part (and letter) whose ink is nearest
+        dist, (ri, ci) = ndimage.distance_transform_edt(~ink, return_indices=True)
+        near_owner = owner[ri, ci]
+        near_ids = text_ids[ri, ci]
+    else:
+        dist = near_owner = near_ids = None
+    if max_ow > 0:
+        assert dist is not None and near_owner is not None
         if outside:
-            grown = ndimage.distance_transform_edt(~ink) <= ow + 1e-6
-            fill, outline_cells = ink, grown & ~ink
+            outline_cells = ~ink & (dist <= widths[near_owner] + 1e-6)
+            fill = ink
         else:
-            fill = ndimage.distance_transform_edt(ink) > ow
-            outline_cells = ink & ~fill
+            outline_cells = ink & (ndimage.distance_transform_edt(ink) <= widths[owner] + 1e-6)
+            fill = ink & ~outline_cells
             colour_cells &= fill
-            text_cells &= fill
     else:
         fill, outline_cells = ink, np.zeros_like(ink)
+    if near_owner is None or near_ids is None:
+        near_owner, near_ids = owner, np.zeros_like(text_ids)
     body = fill | outline_cells
     shadow_cells = _shift(body, sdx, sdy) & ~body if shadow else np.zeros_like(body)
     H, W = body.shape
@@ -523,25 +677,23 @@ def compose(
         ] = True
         _paint(cells, names, bg, background, rng)
     _paint(cells, names, shadow_cells, shadow, rng)
-    fill_pick = BlockPick.parse(art.fill)
-    if fill_pick is None:
-        raise ValueError("fill block is empty")
     plain_fill = fill & ~colour_cells
-    letter_fills = _letter_picks(getattr(art, "letter_blocks", None))
-    letter_outlines = _letter_picks(getattr(art, "letter_outlines", None))
-    if (letter_fills or letter_outlines) and text_ids.any():
-        # outline blocks belong to the letter whose ink is nearest
-        _d, (ri, ci) = ndimage.distance_transform_edt(~ink, return_indices=True)
-        near_ids = text_ids[ri, ci]
-        near_ids[~text_cells[ri, ci]] = 0  # nearest ink is a picture, not a letter
-    else:
-        near_ids = np.zeros_like(text_ids)
-    _paint(cells, names, outline_cells & (near_ids == 0), outline, rng)
-    _paint(cells, names, plain_fill & (text_ids == 0), fill_pick, rng)
+    pic_out, main_out = parts[PICTURE][1], parts[MAIN_TEXT][1]
+    pic_fill = parts[PICTURE][0]
+    main_parts = (near_owner == MAIN_TEXT) | ((near_owner == PICTURE) & (pic_out is main_out))
+    _paint(cells, names, outline_cells & main_parts & (near_ids == 0), outline, rng)
+    _paint(cells, names, outline_cells & (near_owner == PICTURE) & ~main_parts, pic_out, rng)
+    fills_main = (owner == MAIN_TEXT) | ((owner == PICTURE) & (pic_fill is fill_pick))
+    _paint(cells, names, plain_fill & fills_main & (text_ids == 0), fill_pick, rng)
+    _paint(cells, names, plain_fill & (owner == PICTURE) & ~fills_main, pic_fill, rng)
     for k in np.unique(text_ids[text_ids != 0]).tolist():
         _paint(cells, names, plain_fill & (text_ids == k), _cycle(letter_fills, k) or fill_pick, rng)
     for k in np.unique(near_ids[near_ids != 0]).tolist():
         _paint(cells, names, outline_cells & (near_ids == k), _cycle(letter_outlines, k) or outline, rng)
+    for i in range(len(items)):
+        k = MAIN_TEXT + 1 + i
+        _paint(cells, names, plain_fill & (owner == k), parts[k][0], rng)
+        _paint(cells, names, outline_cells & (near_owner == k), parts[k][1], rng)
     if colour_cells.any():
         if colour_blocks is None:
             raise ValueError("image_mode 'colour' needs an atlas and palette")
@@ -553,7 +705,7 @@ def compose(
                 names.append(name)
         idx = np.vectorize(lambda n: lookup[str(n)], otypes=[np.int32])(picked[colour_cells])
         cells[colour_cells] = idx
-    # drop empty border rows/columns (an inside outline or a text offset can leave some)
+    # drop empty border rows/columns (an inside outline or an offset can leave some)
     keep = cells != 0
     rows = np.flatnonzero(keep.any(axis=1))
     cols = np.flatnonzero(keep.any(axis=0))

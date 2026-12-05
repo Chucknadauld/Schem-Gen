@@ -105,6 +105,14 @@ class ArtConfig:
     image_threshold: float = 0.5  # stencil: pixels darker than this are ink
     image_invert: bool = False
     image_size: int = 0  # stencil/colour image height in blocks (0 = same as height)
+    image_place: str = "behind"  # behind | left | right | above | below: the picture next to the text
+    image_gap: int = 2  # blocks between the picture and the text (left/right/above/below)
+    image_offset: list[int] = field(default_factory=lambda: [0, 0])  # move the picture: right, down
+    image_blocks: list[str] = field(default_factory=list)  # colour picture: only these blocks ([] = palette)
+    image_fill: str = ""  # stencil picture block/mix ("" = fill)
+    image_outline: str = ""  # outline around the picture ("" = outline)
+    image_outline_width: int = -1  # -1 = outline_width
+    texts: list[dict[str, Any]] = field(default_factory=list)  # more text items; see art.canvas.TEXT_ITEM
     height: int = 69  # total design height in blocks, outline included
     width: int = 0  # total width; used when size_by is width or stretch is on
     size_by: str = "height"  # height | width: the size that is set; the other follows the aspect ratio

@@ -14,6 +14,7 @@ from schemgen.art.fonts import catalogue, resolve_font
 from schemgen.art.place import CORNERS, normalise_facing, wall_frame
 from schemgen.art.studio import settings_from_config, settings_to_config
 from schemgen.config import Config
+from schemgen.constants import namespace_block
 
 
 def art(**kw) -> Config:
@@ -263,3 +264,122 @@ def test_cli_letter_blocks(tmp_path: Path) -> None:
     r = next(iter(s.regions.values()))
     names = {str(b) for b in r.palette}
     assert "minecraft:gold_block" in names and "minecraft:white_concrete" in names
+
+
+def _cols_rows(c, name: str) -> tuple[np.ndarray, np.ndarray]:
+    k = c.names.index(namespace_block(name))
+    rows, cols = np.nonzero(c.cells == k)
+    return rows, cols
+
+
+def _square_png(tmp_path: Path, colour=(0, 0, 0, 255)) -> Path:
+    img = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rectangle((0, 0, 39, 39), fill=colour)
+    p = tmp_path / "square.png"
+    img.save(p)
+    return p
+
+
+def test_picture_placement_and_blocks(tmp_path: Path) -> None:
+    p = _square_png(tmp_path)
+    base = dict(text="HI", image=str(p), image_mode="stencil", image_fill="gold_block", image_size=10)
+    _bg, c = build(art(**base, image_place="left", image_gap=3))
+    gr, gc = _cols_rows(c, "gold_block")
+    wr, wc = _cols_rows(c, "white_concrete")
+    assert gc.max() + 3 + 1 == wc.min()  # a 3-block gap between picture and text
+    assert len(set(gr.tolist())) == 10
+    _bg, c = build(art(**base, image_place="below", image_gap=0))
+    gr, _gc = _cols_rows(c, "gold_block")
+    wr, _wc = _cols_rows(c, "white_concrete")
+    assert gr.min() == wr.max() + 1
+    # behind (the default) + a move: the picture shifts, the text stays where it was
+    _bg, c0 = build(art(**base))
+    _bg, c1 = build(art(**base, image_offset=[30, 0]))
+    assert c1.width > c0.width
+    _, gc1 = _cols_rows(c1, "gold_block")
+    _, wc1 = _cols_rows(c1, "white_concrete")
+    assert gc1.min() > wc1.max()
+    with pytest.raises(ValueError, match="image_place"):
+        build(art(**base, image_place="sideways"))
+
+
+def test_picture_outline_is_its_own(tmp_path: Path) -> None:
+    p = _square_png(tmp_path)
+    base = dict(text="HI", image=str(p), image_mode="stencil", image_size=10, image_place="right",
+                image_gap=6, outline="black_wool", outline_width=1)  # fmt: skip
+    _bg, c = build(art(**base, image_outline="red_wool", image_outline_width=2))
+    _rr, rc = _cols_rows(c, "red_wool")
+    _br, bc = _cols_rows(c, "black_wool")
+    assert rc.min() > bc.max() and rc.max() - rc.min() + 1 == 10 + 4  # 2 blocks each side of the picture
+    _bg, c = build(art(**base, image_outline_width=0))  # no outline on the picture
+    _br, bc = _cols_rows(c, "black_wool")
+    _fr, fc = _cols_rows(c, "white_concrete")
+    assert fc.max() > bc.max()  # the picture's right edge is fill, not outline
+
+
+def test_colour_picture_uses_only_chosen_blocks(tmp_path: Path) -> None:
+    p = _square_png(tmp_path, (230, 30, 30, 255))
+    bg, _c = build(
+        art(
+            text="",
+            image=str(p),
+            image_mode="colour",
+            height=12,
+            image_blocks=["stone", "minecraft:obsidian"],
+        )
+    )
+    assert set(bg.palette[1:]) <= {"minecraft:stone", "minecraft:obsidian"}
+    bg2, _c = build(art(text="", image=str(p), image_mode="colour", height=12))
+    assert any("red" in n for n in bg2.palette)
+
+
+def test_several_texts_with_their_own_fonts_blocks_and_places() -> None:
+    texts = [
+        {"text": "AB", "font": "pixel 3x5", "height": 5, "fill": "gold_block", "place": "below", "gap": 2},
+        {"text": "C", "height": 7, "fill": "diamond_block", "place": "right", "gap": 1, "offset": [0, -3]},
+    ]
+    _bg, c = build(art(text="HI", height=14, texts=texts))
+    wr, wc = _cols_rows(c, "white_concrete")
+    gr, gc = _cols_rows(c, "gold_block")
+    dr, dc = _cols_rows(c, "diamond_block")
+    assert gr.min() == wr.max() + 1 + 2  # below the main text, 2 blocks apart
+    assert gr.max() - gr.min() + 1 == 5  # the 3×5 pixel font at its own size
+    assert dc.min() > max(wc.max(), gc.max())  # right of everything before it
+    assert dr.max() - dr.min() + 1 == 7
+    assert c.info["texts_size"][0][1] == 5
+    # an outline only on the second text
+    texts[0].update(outline="red_wool", outline_width=1)
+    _bg, c2 = build(art(text="HI", height=14, texts=texts))
+    rr, _rc = _cols_rows(c2, "red_wool")
+    assert rr.min() >= wr.max() + 1  # the main text has no outline
+    with pytest.raises(ValueError, match="unknown key"):
+        build(art(text="HI", texts=[{"text": "x", "colour": "red"}]))
+
+
+def test_texts_without_main_text_and_studio_round_trip() -> None:
+    _bg, c = build(art(text="", texts=[{"text": "YO", "height": 7}]))
+    assert c.height == 7
+    cfg = art(
+        text="Hi", texts=[{"text": "there", "font": "pixel"}], image_place="right", image_blocks=["stone"]
+    )
+    back = settings_to_config(settings_from_config(cfg), cfg)
+    assert back.art.texts == [{"text": "there", "font": "pixel"}]
+    assert back.art.image_place == "right" and back.art.image_blocks == ["stone"]
+
+
+def test_cli_add_text_and_picture_flags() -> None:
+    from schemgen.cli import art_config_from_args, build_parser
+
+    args = build_parser().parse_args(
+        ["art", "Hello", "--add-text", 
+         "world\\ntwo;font=pixel;height=9;fill=gold_block;offset=2,-1;place=right",
+         "--image-place", "left", "--image-offset", "3,4", "--image-blocks", "stone, obsidian",
+         "--image-fill", "red_wool"]
+    )  # fmt: skip
+    a = art_config_from_args(args).art
+    want = {"text": "world\ntwo", "font": "pixel", "height": 9, "fill": "gold_block", "offset": [2, -1]}
+    assert a.texts == [{**want, "place": "right"}]
+    assert a.image_place == "left" and a.image_offset == [3, 4] and a.image_fill == "red_wool"
+    assert a.image_blocks == ["stone", "obsidian"]
+    with pytest.raises(ValueError, match="add-text"):
+        art_config_from_args(build_parser().parse_args(["art", "Hi", "--add-text", "x;colour=red"]))
