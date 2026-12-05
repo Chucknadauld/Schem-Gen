@@ -236,7 +236,7 @@ runs are deterministic for a given `seed`.
 
 Voxel modifiers (`--vmod name:key=val,...` or `voxel_modifiers:` in a project file) run on the
 voxel grid before block assignment: `quantise`, `dither`, `noise`, `palette_snap`, `kmeans`,
-`median_cut`, `remap`, `hollow_fill`, `downsample`, `crop`, `translate`, `mirror`, `rotate90`,
+`median_cut`, `remap`, `hollow_fill`, `cut`, `downsample`, `crop`, `translate`, `mirror`, `rotate90`,
 `script`. Block modifiers (`--bmod`, `block_modifiers:`) run on the finished block grid:
 `replace`, `restrict`, `merge_rare`, `strip_unsupported`, `script`.
 

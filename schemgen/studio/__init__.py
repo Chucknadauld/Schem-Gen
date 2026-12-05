@@ -45,6 +45,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "algorithm": "ray",
     "fill_interior": False,
     "hollow": False,
+    "cut_below": 0.0,  # share of the model's height cut off the bottom (voxel modifier `cut`)
+    "cut_above": 0.0,  # … and off the top
+    "cut_cap": True,  # close the opening the cut leaves
+    "cut_tidy": True,  # remove small pieces the cut leaves floating
     "multisample": True,
     "brightness": 0.0,
     "contrast": 1.0,
@@ -144,6 +148,11 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["kmeans"] = int(params.get("clusters", 0))
         elif name == "hollow_fill" and params.get("mode", "fill") == "hollow":
             s["hollow"] = True
+        elif name == "cut" and str(params.get("axis", "y")) == "y":
+            s["cut_below"] = float(params.get("below", 0.0))
+            s["cut_above"] = float(params.get("above", 0.0))
+            s["cut_cap"] = bool(params.get("cap", True))
+            s["cut_tidy"] = bool(params.get("tidy", True))
     if isinstance(a.palette, dict):
         s["palette"] = {
             "name": str(a.palette.get("name") or "studio"),
@@ -195,6 +204,17 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         multisample=bool(s["multisample"]),
     )
     mods: list[Any] = []
+    if float(s.get("cut_below", 0)) > 0 or float(s.get("cut_above", 0)) > 0:  # first: the rest sees the cut
+        mods.append(
+            {
+                "cut": {
+                    "below": float(s.get("cut_below", 0)),
+                    "above": float(s.get("cut_above", 0)),
+                    "cap": bool(s.get("cut_cap", True)),
+                    "tidy": bool(s.get("cut_tidy", True)),
+                }
+            }
+        )
     if s.get("light"):  # first: the shading is part of the model's colours from here on
         mods.append(
             {
@@ -451,6 +471,7 @@ class StudioSession:
         self.warnings: list[str] = []
         self.stock: dict[str, int] = {}  # owned count per item when the palette carries stock
         self.tone = False  # blocks are matched by brightness (2–3 block palettes)
+        self.full_height = 0  # the model's height in blocks before any cut
         self.scan: dict[str, Any] = dict(NO_SCAN)
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
@@ -691,6 +712,7 @@ class StudioSession:
 
         cfg = settings_to_config(s, self.base)
         grid = self._voxels_for(cfg)
+        self.full_height = int(grid.dims[1])
         self.message = "matching"
         t0 = time.perf_counter()
         grid = stage_voxel_modifiers(grid, cfg)
@@ -822,6 +844,7 @@ class StudioSession:
             "version": self.version,
             "timings": self.timings,
             "dims": [int(d) for d in self.blocks.dims] if self.blocks is not None else None,
+            "full_height": self.full_height,
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
             "tone": self.tone,
