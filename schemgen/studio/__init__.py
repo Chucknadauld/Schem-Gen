@@ -885,6 +885,7 @@ class StudioSession:
             "scan": self.scan,
             "install_dir": str(self.install_dir()),
             "install_default": bool(self.base.export.install),
+            "install_subdirs": install_subdirs(self.install_dir()),
             "out_dir": str(Path("out").resolve()),
         }
         if known_version != self.version:
@@ -972,6 +973,7 @@ class StudioSession:
         install: bool,
         out_dir: str | None = None,
         thumb: str | None = None,
+        install_sub: str | None = None,
     ) -> dict[str, Any]:
         """The full run: schematic(s), previews, viewer, materials list and `project.yaml` in
         `out/NAME/`; also saved under NAME so it shows up on the home screen."""
@@ -985,6 +987,7 @@ class StudioSession:
         folder = Path(out_dir) if out_dir else Path("out")
         cfg.export.outputs = [str(folder / name / f"{name}.{ext}") for ext in export_extensions(formats)]
         cfg.export.install = bool(install)
+        cfg.export.install_dir = str(install_target(self.install_dir(), install_sub))
         cfg.render.views = ["all"]
         cfg.render.viewer = True
         cfg.report = True
@@ -996,6 +999,47 @@ class StudioSession:
         self.exports.append(str(run_folder.resolve()))
         saved = self.save_project(name, thumb)  # every export also shows up in the saved projects
         return export_summary(result, run_folder, project, saved.stem, summarize(result))
+
+
+def install_subdirs(root: Path, depth: int = 2, limit: int = 300) -> list[str]:
+    """Folders inside the Minecraft schematics folder (relative, "/"-separated, `depth` levels
+    deep, hidden ones skipped), so an export can go into one of them."""
+    out: list[str] = []
+    if not root.is_dir():
+        return out
+    level = [root]
+    for _ in range(depth):
+        nxt = []
+        for d in level:
+            try:
+                kids = sorted(
+                    (c for c in d.iterdir() if c.is_dir() and not c.name.startswith(".")),
+                    key=lambda c: c.name.lower(),
+                )
+            except OSError:
+                continue
+            for c in kids:
+                out.append(c.relative_to(root).as_posix())
+                nxt.append(c)
+                if len(out) >= limit:
+                    return out
+        level = nxt
+    return out
+
+
+def install_target(root: Path, sub: str | None) -> Path:
+    """`root` or a folder inside it named by `sub` ("gooner", "gooner/new"). Anything that would
+    leave the schematics folder (absolute paths, "..") is refused."""
+    text = (sub or "").strip().replace("\\", "/").strip("/")
+    if not text:
+        return root
+    parts = [p for p in text.split("/") if p not in ("", ".")]
+    if Path(text).is_absolute() or any(p == ".." for p in parts) or ":" in text:
+        raise ValueError("pick a folder inside your schematics folder")
+    bad = [p for p in parts if p != _safe_name(p)]
+    if bad:
+        raise ValueError(f"a folder name cannot contain these characters: {bad[0]}")
+    return root.joinpath(*parts)
 
 
 EXPORT_EXTENSIONS = ("litematic", "schem", "nbt", "mcfunction", "zip", "schematic", "glb", "json")

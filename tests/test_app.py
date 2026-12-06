@@ -372,3 +372,38 @@ def test_several_models_dropped_at_once_each_get_a_studio(client, tmp_path):
     # a single model still comes back as one part
     client.post("/api/upload?token=one&name=e.obj", raw=raw)
     assert [p["name"] for p in client.post("/api/upload/split", {"token": "one"})["parts"]] == ["e.obj"]
+
+
+def test_exports_can_go_into_a_folder_inside_the_schematics_folder(tmp_path, monkeypatch):
+    from schemgen.studio import install_subdirs, install_target
+
+    mc = tmp_path / "schematics"
+    (mc / "gooner" / "old").mkdir(parents=True)
+    (mc / ".hidden").mkdir()
+    assert install_subdirs(mc) == ["gooner", "gooner/old"]
+    assert install_target(mc, "") == mc and install_target(mc, " gooner/ ") == mc / "gooner"
+    assert install_target(mc, "gooner/new") == mc / "gooner" / "new"
+    assert install_target(mc, "/gooner") == mc / "gooner"  # a leading slash still means inside
+    for bad in ("../x", "a/../../b", "C:/x", "bad*name"):
+        with pytest.raises(ValueError):
+            install_target(mc, bad)
+
+    monkeypatch.chdir(tmp_path)
+    base = _base()
+    base.export.install_dir = str(mc)
+    client = Client(App(load_config=lambda: base))
+    try:
+        assert client.post("/api/upload?token=t1&name=cube.obj", raw=_obj(tmp_path).read_bytes()) == {
+            "ok": True
+        }
+        url = client.post("/api/upload/done", {"token": "t1"})["url"]
+        client.settle("1")
+        assert client.json(url + "api/state")["install_subdirs"] == ["gooner", "gooner/old"]
+        r = client.post(url + "api/export", {"name": "cube", "formats": ["litematic"], "install": True,
+                                             "install_sub": "gooner/new"})  # fmt: skip
+        assert (mc / "gooner" / "new" / "cube.litematic").is_file()
+        assert r["installed"] == [str(mc / "gooner" / "new" / "cube.litematic")]
+        bad = client.post(url + "api/export", {"name": "cube", "install": True, "install_sub": "../out"})
+        assert bad["status"] == 400
+    finally:
+        client.close()

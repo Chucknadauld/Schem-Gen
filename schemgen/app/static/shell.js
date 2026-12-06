@@ -255,6 +255,18 @@ export async function createStudio(opts) {
     const picked = new Set(store.get('formats', ['litematic']));
     const name = h('input', { type: 'text', value: docname.value.trim() || 'build', style: { width: '100%' }, spellcheck: 'false' });
     const install = h('input', { type: 'checkbox', checked: store.get('install', !!st.install_default) });
+    const subs = st.install_subdirs || [], listId = 'sg-subdirs';
+    const sub = h('input', { type: 'text', value: store.get('installSub', ''), list: listId, spellcheck: 'false', placeholder: 'the schematics folder itself',
+      style: { flex: '1 1 auto', minWidth: 0 }, tip: 'A folder inside your schematics folder, such as gooner. Pick one from the list or type a new name: it is made if it is not there yet.' });
+    const subPick = h('select', { tip: 'Folders already in your schematics folder', onchange: () => { sub.value = subPick.value; subPick.value = ''; drawSub(); } },
+      h('option', { value: '' }, subs.length ? 'Pick a folder…' : 'No folders yet'), h('option', { value: '' }, '(the schematics folder itself)'), subs.map(d => h('option', { value: d }, d)));
+    const where = h('small', { class: 'faint ellip', style: { display: 'block', marginTop: '4px' } });
+    const drawSub = () => {
+      const v = sub.value.trim().replace(/^\/+|\/+$/g, ''), sep = st.install_dir.includes('\\') ? '\\' : '/';
+      where.textContent = 'Goes to: ' + st.install_dir + (v ? sep + v.split('/').join(sep) : '') + (v && !subs.includes(v) ? '  (new folder)' : '');
+      const off = !install.checked; sub.disabled = subPick.disabled = off;
+    };
+    sub.addEventListener('input', drawSub); install.addEventListener('change', drawSub);
     const list = h('div', { class: 'optlist two' });
     for (const [ext, label, about] of FORMATS) {
       const box = h('input', { type: 'checkbox', checked: picked.has(ext) });
@@ -266,19 +278,21 @@ export async function createStudio(opts) {
       h('p', { class: 'note' }, 'Name'), name,
       h('p', { class: 'note', style: { marginTop: '12px' } }, 'What to write'), list,
       h('label', { class: 'switch', style: { margin: '14px 0 4px' } }, install, h('span', { class: 'track' }), h('span', null, 'Also copy the schematic into Minecraft')),
-      h('div', { class: 'pathbox' }, h('span', null, st.install_dir)),
+      h('div', { class: 'row', style: { gap: '6px' } }, h('span', { class: 'muted', style: { flex: 'none' } }, 'Folder'), sub, subPick),
+      h('datalist', { id: listId }, subs.map(d => h('option', { value: d }))), where,
       h('p', { class: 'note' }, 'Every export also writes preview pictures, a 3D viewer page, the materials list and a project file, into ', h('code', null, 'out/NAME/'), ', and saves the project.'),
     ], actions: [{ label: 'Cancel', kind: 'ghost' }, { label: 'Export', kind: 'primary', ic: 'export', run: go }] });
+    drawSub();
     async function go(ctx) {
       const formats = FORMATS.map(f => f[0]).filter(f => picked.has(f));
       if (!formats.length) { toast('Pick at least one thing to write', { kind: 'err' }); return true; }
       const nm = name.value.trim(); if (!nm) { name.focus(); return true; }
-      store.set('formats', formats); store.set('install', install.checked);
+      store.set('formats', formats); store.set('install', install.checked); store.set('installSub', sub.value.trim());
       clear(ctx.body).append(h('div', { class: 'row', style: { padding: '26px 4px' } }, h('span', { class: 'spinner' }),
         h('span', null, 'Writing the schematic, previews and materials list. Big builds take a little while…')));
       ctx.setActions([]);
       let r;
-      try { await flush(); r = await api('api/export', { name: nm, formats, install: install.checked, thumb: view.snapshot() }); }
+      try { await flush(); r = await api('api/export', { name: nm, formats, install: install.checked, install_sub: sub.value.trim(), thumb: view.snapshot() }); }
       catch (e) { ctx.close(); fail(e); return true; }
       studio.state.project = r.saved; nameTouched = false;
       savedSnap = JSON.stringify(studio.S); drawDirty(); drawStatus();

@@ -462,6 +462,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     bool(body.get("install")),
                     body.get("out_dir"),
                     thumb=body.get("thumb"),
+                    install_sub=str(body.get("install_sub") or ""),
                 )
             )
         elif route == "reveal":

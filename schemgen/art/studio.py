@@ -26,7 +26,16 @@ from ..modifiers import normalise_modifier
 from ..palette import list_presets, resolve_palette
 from ..preview3d import face_payload
 from ..report import Report, build_report, format_count
-from ..studio import _has_stock, _safe_name, export_extensions, export_summary, projects_dir, save_thumb
+from ..studio import (
+    _has_stock,
+    _safe_name,
+    export_extensions,
+    export_summary,
+    install_subdirs,
+    install_target,
+    projects_dir,
+    save_thumb,
+)
 from . import build, design_name, design_view
 from .canvas import BlockPick, Canvas
 from .fonts import FontInfo, catalogue, preview_line, user_fonts_dir
@@ -305,6 +314,7 @@ class ArtSession:
             "exports": self.exports,
             "install_dir": str(self.install_dir()),
             "install_default": bool(self.base.export.install),
+            "install_subdirs": install_subdirs(self.install_dir()),
             "out_dir": str(Path("out").resolve()),
             "design_view": design_view(cfg.art),
             "has_helpers": bool(cfg.art.temp or cfg.art.floor) and cfg.art.orientation != "flat",
@@ -364,6 +374,7 @@ class ArtSession:
         install: bool,
         out_dir: str | None = None,
         thumb: str | None = None,
+        install_sub: str | None = None,
     ) -> dict[str, Any]:
         from ..pipeline import summarize
         from . import run
@@ -374,6 +385,7 @@ class ArtSession:
         cfg.export.name = name
         cfg.export.outputs = [str(folder / name / f"{name}.{ext}") for ext in export_extensions(formats)]
         cfg.export.install = bool(install)
+        cfg.export.install_dir = str(install_target(self.install_dir(), install_sub))
         cfg.render.views = ["all"]
         cfg.render.viewer = True
         cfg.report = True
