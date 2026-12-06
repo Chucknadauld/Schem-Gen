@@ -29,7 +29,7 @@ You do not need to know Python or the command line. Schem Gen sets itself up the
 you start it (it downloads about 150 MB once; after that it starts in a second and works offline).
 
 1. **[Download Schem Gen](https://github.com/Chucknadauld/Schem-Gen/releases/latest/download/Schem-Gen.zip)**
-   (the newest version; older ones are on the [Releases page](https://github.com/Chucknadauld/Schem-Gen/releases))
+   (the newest version, also on the [Releases page](https://github.com/Chucknadauld/Schem-Gen/releases))
    and unzip it. Put the folder somewhere it can stay, such as Documents.
 2. Open the folder and double-click the start file for your computer:
 
