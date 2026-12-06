@@ -75,17 +75,32 @@ def model_config(
     return cfg
 
 
-def unique_names(models: list[Path]) -> list[str]:
+def unique_names(models: list[Path], taken: set[str] | None = None) -> list[str]:
+    """A name per model, never one in `taken` (saved projects, existing run folders) or used twice:
+    a batch must not overwrite something you already made from the same model."""
     from .studio import _safe_name
 
-    seen: dict[str, int] = {}
+    used = {t.lower() for t in taken or set()}
     out = []
     for m in models:
         base = _safe_name(m.stem) or "model"
-        n = seen.get(base.lower(), 0) + 1
-        seen[base.lower()] = n
-        out.append(base if n == 1 else f"{base}-{n}")
+        name, n = base, 1
+        while name.lower() in used:
+            n += 1
+            name = f"{base}-{n}"
+        used.add(name.lower())
+        out.append(name)
     return out
+
+
+def names_in_use(out_dir: Path) -> set[str]:
+    """Saved project names and run folders already in `out_dir`."""
+    from .studio import projects_dir
+
+    names = {p.stem for p in projects_dir().glob("*.yaml")} if projects_dir().is_dir() else set()
+    if out_dir.is_dir():
+        names |= {p.name for p in out_dir.iterdir() if p.is_dir()}
+    return names
 
 
 def run_batch(
@@ -105,7 +120,7 @@ def run_batch(
     from .studio import export_extensions, project_data, projects_dir
 
     exts = export_extensions(formats or ["litematic"])
-    names = unique_names(models)
+    names = unique_names(models, names_in_use(out_dir))
     results: list[dict[str, Any]] = []
     for i, (model, name) in enumerate(zip(models, names, strict=True)):
         item: dict[str, Any] = {"name": name, "model": str(model), "ok": False, "error": None}

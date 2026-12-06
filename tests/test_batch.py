@@ -72,6 +72,11 @@ def test_run_batch_builds_each_model_and_keeps_going_past_a_bad_one(tmp_path, mo
     assert [r["ok"] for r in results] == [True, False, True]
     assert results[1]["error"] and seen[:2] == [(0, "running"), (0, "done")] and (1, "failed") in seen
     assert [r["name"] for r in results] == ["one", "broken", "one-2"]
+    # a second batch of the same model never overwrites the first one's project or folder
+    again = run_batch(models[:1], look, tmp_path / "out")
+    assert again[0]["name"] == "one-3" and (tmp_path / "out" / "one" / "one.litematic").is_file()
+    taken = {"Braid_Woman", "x", "x-2"}
+    assert unique_names([Path("braid_woman.glb"), Path("x.obj")], taken) == ["braid_woman-2", "x-3"]
     for r in (results[0], results[2]):
         lit = Path(r["folder"]) / f"{r['name']}.litematic"
         assert lit.is_file() and r["total"] > 0 and Path(r["preview"]).is_file()
