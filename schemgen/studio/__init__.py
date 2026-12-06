@@ -82,7 +82,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "pose_keep_scale": True,  # `size` keeps meaning the unposed model's size
     "touchups": {"size": 0, "cells": []},  # hand edits from the brush (block modifier `touch_up`)
 }
-NO_SCAN: dict[str, Any] = {"running": False, "done": 0, "total": 0, "target": 0, "results": [], "error": None}
+NO_PREVIEWS: dict[str, Any] = {
+    "job": 0,
+    "kind": "",
+    "running": False,
+    "done": 0,
+    "total": 0,
+    "items": [],
+    "error": None,
+}
 VOXELISE_KEYS = (
     "rotate", "swap_yz", "mirror", "size", "axis", "unlink", "size_xyz", "algorithm", "fill_interior",
     "multisample", "pose", "rig", "pose_keep_scale",
@@ -521,7 +529,8 @@ class StudioSession:
         self.stock: dict[str, int] = {}  # owned count per item when the palette carries stock
         self.tone = False  # blocks are matched by brightness (2–3 block palettes)
         self.full_height = 0  # the model's height in blocks before any cut
-        self.scan: dict[str, Any] = dict(NO_SCAN)
+        self.previews: dict[str, Any] = dict(NO_PREVIEWS)
+        self._preview_png: dict[str, bytes] = {}
         # the settings the session started with (config + flags, palette resolved): the page's
         # reset buttons return to these
         self.defaults: dict[str, Any] | None = None
@@ -554,8 +563,8 @@ class StudioSession:
         self._pose_mesh: tuple[str, bytes] | None = None  # the page's copy of the model, by key
         self._placed: dict[str, Any] = {}  # hand-placed skeletons already built, by their markers
         self._voxel_cache: dict[str, VoxelGrid] = {}
-        if hasattr(self, "scan"):
-            self.scan = dict(NO_SCAN)
+        if hasattr(self, "previews"):
+            self.previews = {**NO_PREVIEWS, "job": self.previews["job"]}
         self.settings = settings_from_config(base)
         self.latest: dict[str, Any] = self.settings
         pose = self.settings.get("pose") or {}
@@ -621,42 +630,181 @@ class StudioSession:
             self.pending = None
         self.event.set()
 
-    # -- size scan -----------------------------------------------------------------------
-    def start_scan(self, target: int, span: int = 8) -> None:
-        """Score the odd sizes near `target` in a background thread (see `schemgen.sizescan`)."""
-        from ..pipeline import stage_preprocess, voxelise_settings
-        from ..sizescan import candidate_sizes, scan_sizes
+    # -- preview grids: looks and sizes ------------------------------------------------
+    def start_previews(self, kind: str, view: str = "south") -> None:
+        """Build the model a few ways (`previews.look_options` / `size_options`) in a background
+        thread; each finished one shows up in `state()["previews"]` with its pictures."""
+        from . import previews as pv
 
-        if self.mesh is None:
-            raise ValueError("size scan needs a mesh model (not a .vox file)")
-        if self.latest.get("unlink"):
-            raise ValueError('size scan needs linked axes (untick "unlink axes")')
-        if self.scan["running"]:
-            raise ValueError("a size scan is already running")
-        sizes = candidate_sizes(int(target), max(1, min(int(span), 30)))
-        if not sizes:
-            raise ValueError("no sizes to scan")
-        cfg = settings_to_config(self.latest, self.base)
-        mesh = self.mesh
-        self.scan = {**NO_SCAN, "running": True, "total": len(sizes), "target": int(target)}
-
-        def progress(done: int, total: int, row: dict[str, Any]) -> None:
-            self.scan = {**self.scan, "done": done, "total": total}
+        if self.mesh is None and kind == "sizes":
+            raise ValueError("comparing sizes needs a 3D model")
+        if self.previews["running"]:
+            raise ValueError("previews are already being made")
+        if view not in ("south", "north", "east", "west", "iso", "top"):
+            view = "south"
+        base_settings = copy.deepcopy(self.latest)
+        if kind == "looks":
+            options = pv.look_options(base_settings)
+        elif kind == "sizes":
+            if base_settings.get("unlink"):
+                raise ValueError(
+                    'comparing sizes needs one size for the whole model (untick "Set each side separately")'
+                )
+            options = pv.size_options(int(base_settings["size"]))
+        else:
+            raise ValueError(f"unknown preview kind {kind!r}")
+        job = int(self.previews["job"]) + 1
+        self.previews = {**NO_PREVIEWS, "job": job, "kind": kind, "running": True, "total": len(options)}
+        self._preview_png = {}
 
         def run() -> None:
+            from ..pipeline import stage_assign, stage_block_modifiers, stage_voxel_modifiers
+            from ..userconfig import palette_search_dirs
+
+            items: list[dict[str, Any]] = []
             try:
-                results = scan_sizes(
-                    stage_preprocess(mesh, cfg),
-                    voxelise_settings(cfg),
-                    sizes,
-                    target=int(target),
-                    progress=progress,
-                )
-                self.scan = {**self.scan, "running": False, "results": results}
+                for i, (label, patch) in enumerate(options):
+                    if self.previews.get("job") != job:
+                        return  # a newer job took over
+                    s = {**base_settings, **copy.deepcopy(patch)}
+                    cfg = settings_to_config(s, self.base)
+                    grid = stage_voxel_modifiers(self._voxels_quiet(cfg), cfg)
+                    palette = resolve_palette(
+                        cfg.assign.palette, self.atlas, search_dirs=palette_search_dirs(cfg)
+                    )
+                    bg = stage_block_modifiers(
+                        stage_assign(grid, cfg, self.atlas, palette), cfg, self.atlas, palette
+                    )
+                    self._preview_png[f"{job}-{i}"] = pv.png(pv.thumbnail(bg, self.atlas, view))
+                    if kind == "sizes":
+                        self._preview_png[f"{job}-{i}-face"] = pv.png(pv.head_closeup(bg, self.atlas))
+                    items.append(
+                        {
+                            "label": label,
+                            "patch": patch,
+                            "total": int(bg.count),
+                            "types": len(bg.palette) - 1,
+                            "dims": [int(d) for d in bg.dims],
+                            "short": pv.shortfall(bg, dict(palette.stock)),
+                            "face": kind == "sizes",
+                        }
+                    )
+                    self.previews = {**self.previews, "done": i + 1, "items": list(items)}
+                self.previews = {**self.previews, "running": False}
             except Exception as exc:  # noqa: BLE001 — shown on the page
-                self.scan = {**self.scan, "running": False, "error": f"{type(exc).__name__}: {exc}"}
+                self.previews = {**self.previews, "running": False, "error": f"{type(exc).__name__}: {exc}"}
 
         threading.Thread(target=run, daemon=True).start()
+
+    # -- auto buttons ------------------------------------------------------------------
+    def auto(self, group: str) -> dict[str, Any]:
+        """Recommended settings for one group of controls, worked out for this model and palette:
+        {"patch": {...}, "note": "what was chosen and why"}. "all" combines the groups that are
+        safe to apply together."""
+        from ..assign import match_mode
+        from ..pipeline import assign_settings
+        from ..userconfig import palette_search_dirs
+
+        s = self.latest
+        cfg = settings_to_config(s, self.base)
+        palette = resolve_palette(cfg.assign.palette, self.atlas, search_dirs=palette_search_dirs(cfg))
+        two_block = match_mode(assign_settings(cfg), len(palette.blocks)) == "brightness"
+        if group == "all":
+            patch: dict[str, Any] = {}
+            notes = []
+            for g in ("orientation", "inside", "adjust", "simplify", "matching") + (
+                ("light",) if two_block else ()
+            ):
+                r = self.auto(g)
+                patch.update(r["patch"])
+                notes.append(r["note"])
+            return {"patch": patch, "note": " ".join(notes)}
+        if group == "orientation":
+            if self.mesh is None:
+                return {"patch": {}, "note": "Nothing to stand up."}
+            d = self.mesh.dims()
+            lying = d[2] > 1.3 * d[1] and d[2] >= d[0]
+            if lying and not s.get("swap_yz"):
+                return {
+                    "patch": {"swap_yz": True},
+                    "note": "Stood the model up: it was lying on its back (a Z-up file).",
+                }
+            return {"patch": {}, "note": "The model already stands upright."}
+        if group == "inside":
+            note = "Hollow: only the outer shell, the fewest blocks to gather."
+            return {"patch": {"hollow": True, "fill_interior": False}, "note": note}
+        if group == "adjust":
+            neutral = {"brightness": 0.0, "contrast": 1.0, "saturation": 1.0, "gamma": 1.0}
+            note = "Auto tone at 100% with the manual sliders back at neutral."
+            return {"patch": {"auto_tone": 1.0, "auto_levels": False, **neutral}, "note": note}
+        if group == "light":
+            strength, occlusion = (0.6, 0.6) if two_block else (0.4, 0.5)
+            patch = {"light": True, "light_azimuth": -35.0, "light_elevation": 35.0}
+            patch.update(light_strength=strength, light_occlusion=occlusion, light_shadows=True)
+            note = "Light from the front left and above, like a portrait"
+            note += ", strong enough to split two blocks into light and shadow." if two_block else "."
+            return {"patch": patch, "note": note}
+        if group == "simplify":
+            steps = {"quantise": 32.0, "dither_mode": "ordered", "kmeans": 0}
+            if two_block:
+                note = "Dither 8: with two blocks, more turns skin into speckle."
+                return {"patch": {**steps, "dither_magnitude": 8.0}, "note": note}
+            gap = self._palette_gap(palette)
+            magnitude = float(np.clip(round(gap * 255 * 1.2), 8, 32))
+            note = (
+                f"Dither {magnitude:.0f}: your colours sit on average {gap * 255:.0f} steps from the nearest "
+                "block, so that much mixing fills the gaps without speckle."
+            )
+            return {"patch": {**steps, "dither_magnitude": magnitude}, "note": note}
+        if group == "matching":
+            note = "Matching: closest colour (brightness for 2–3 blocks), calm textures 0.2, visible faces."
+            return {
+                "patch": {"match": "auto", "balance": 0.0, "smoothness": 0.2, "contextual": True},
+                "note": note,
+            }
+        raise ValueError(f"no auto settings for {group!r}")
+
+    def _palette_gap(self, palette: Palette) -> float:
+        """Mean RGB distance (0..1) from the model's colours to the nearest palette block."""
+        grid = self.vox_grid
+        if grid is None:
+            grid = next(iter(reversed(list(self._voxel_cache.values()))), None)
+        idx = self.atlas.index_of(list(palette.blocks))
+        if grid is None or grid.count == 0 or not idx:
+            return 0.06
+        cols = np.clip(grid.colours[:, :3], 0, 1)
+        if len(cols) > 20000:
+            cols = cols[np.random.default_rng(0).choice(len(cols), 20000, replace=False)]
+        pal = np.clip(self.atlas.colours[idx][:, :3], 0, 1)
+        d = np.sqrt(((cols[:, None, :] - pal[None, :, :]) ** 2).sum(axis=2)).min(axis=1)
+        return float(d.mean())
+
+    def preview_png(self, key: str) -> bytes:
+        data = self._preview_png.get(key)
+        if data is None:
+            raise FileNotFoundError("that preview is gone")
+        return data
+
+    def _voxels_quiet(self, cfg: Config) -> VoxelGrid:
+        """The voxels for `cfg`, from the studio's cache when it has them, without touching what
+        the page shows (previews run beside the live view)."""
+        from ..pipeline import stage_preprocess, stage_voxelise
+
+        if self.vox_grid is not None:
+            return self.vox_grid
+        key = json.dumps(
+            {"pre": cfg.preprocess, "vox": cfg.to_dict()["voxelise"]}, sort_keys=True, default=str
+        )
+        grid = self._voxel_cache.get(key)
+        if grid is not None:
+            return grid
+        from ..pose import normalise_pose_params
+
+        step = next((op["pose"] for op in cfg.preprocess if isinstance(op, dict) and "pose" in op), None)
+        mesh = self._posable({"rig": normalise_pose_params(step).get("rig")})
+        if mesh is None:
+            raise ValueError("no model")
+        return stage_voxelise(stage_preprocess(mesh, cfg), cfg)
 
     # -- settings ---------------------------------------------------------------------
     def update(self, patch: dict[str, Any]) -> None:
@@ -921,7 +1069,7 @@ class StudioSession:
             "origin": [int(v) for v in self.blocks.origin] if self.blocks is not None else None,
             "warnings": self.warnings,
             "exports": self.exports,
-            "scan": self.scan,
+            "previews": self.previews,
             "install_dir": str(self.install_dir()),
             "install_default": bool(self.base.export.install),
             "install_subdirs": install_subdirs(self.install_dir()),

@@ -383,3 +383,12 @@ def test_cli_add_text_and_picture_flags() -> None:
     assert a.image_blocks == ["stone", "obsidian"]
     with pytest.raises(ValueError, match="add-text"):
         art_config_from_args(build_parser().parse_args(["art", "Hi", "--add-text", "x;colour=red"]))
+
+
+def test_otsu_cut_splits_a_two_tone_picture():
+    import numpy as np
+
+    from schemgen.art.studio import otsu_threshold
+
+    values = np.r_[np.full(500, 0.15), np.full(300, 0.8)] + np.random.default_rng(0).normal(0, 0.03, 800)
+    assert 0.3 < otsu_threshold(values) < 0.65

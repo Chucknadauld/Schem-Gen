@@ -10,11 +10,11 @@ const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 const LIGHT_PRESETS = [['Front left', -35, 35], ['Front', 0, 25], ['Front right', 35, 35], ['Side', -80, 20], ['Above', 0, 75], ['Rim light', 180, 25]];
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
-let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
+let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, sizesBtn = null, previewDlg = null;
 let toneNote = null, lastTone = false, autoNote = null, pad = null, sun = null, tab = null, picking = false;
 let fullH = 0, cutNote = null;
 const cutFields = [];   // the two cut sliders: their range follows the model's height
-let uploading = null, msgKey = null, msgNode = null, scanKey = '', shownAnyway = null;
+let uploading = null, msgKey = null, msgNode = null, shownAnyway = null;
 
 let studio = null, pose = null, installedPicker = false;
 await createStudio({
@@ -97,9 +97,8 @@ async function openModelFiles(files) {
 function buildShape(pane, s) {
   const f = s.form;
   dimsNote = h('div', { class: 'sub' });
-  scanMsg = h('span', { class: 'note tight' }); scanBox = h('div');
-  scanBtn = button('Find the best size near this', { cls: 'sm', tip: 'Tries the sizes close to yours and ranks them by how cleanly the blocks cover the surface (the top of the model counts extra, since that is usually a face).',
-    onclick: () => api('api/scan', { target: s.S.size, span: 8 }).catch(fail) });
+  sizesBtn = button('Compare sizes', { cls: 'sm', ic: 'image', tip: 'Builds the model at six sizes, smaller and bigger than this one, and shows each from the front with a close-up of the face and what it takes to build. Click one to use it.',
+    onclick: () => openPreviews('sizes') });
   const turn = (axis, i) => {
     const step = d => { const r = [...s.S.rotate]; let v = ((r[i] + d + 180) % 360 + 360) % 360 - 180; if (v === -180) v = 180; r[i] = v; s.change({ rotate: r }); f.sync(); };
     return f.slider({ key: 'rotate', index: i, label: `Turn ${axis}`, min: -180, max: 180, step: 1, unit: '°', live: false, cls: 'narrow',
@@ -113,7 +112,7 @@ function buildShape(pane, s) {
       f.select({ key: 'axis', label: 'Measured along', enabled: x => !x.unlink, options: [['longest', 'Longest side'], ['y', 'Height (Y)'], ['x', 'Width (X)'], ['z', 'Length (Z)']],
         help: '“Longest side” fits the model’s longest side to the size, so models that lie on their side still come out the size you expect.' }),
       dimsNote,
-      h('div', { class: 'inline', style: { margin: '2px 0 6px' } }, scanBtn, scanMsg), scanBox,
+      h('div', { class: 'inline', style: { margin: '2px 0 6px' } }, sizesBtn),
       f.toggle({ key: 'unlink', label: 'Set each side separately', help: 'Give an exact width, height and length. The model is stretched to fit, so it can end up squashed.' }),
       f.number({ key: 'size_xyz', index: 0, label: 'Width (X)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
       f.number({ key: 'size_xyz', index: 1, label: 'Height (Y)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
@@ -123,7 +122,7 @@ function buildShape(pane, s) {
       turn('X', 0), turn('Y', 1), turn('Z', 2),
       f.toggle({ key: 'swap_yz', label: 'Stand it up (model is Z-up)', help: 'Many STL files (Thingiverse and friends) treat Z as up and come in lying on their back. This stands them up. Leave it off for .glb files.' }),
       f.seg({ key: 'mirror', label: 'Mirror', options: [['', 'Off'], ['x', 'X'], ['y', 'Y'], ['z', 'Z']], help: 'Flip the model along one axis.' }),
-    ]),
+    ], { auto: autoFor('orientation') }),
     f.group('Cut off', () => [
       cutSlider(f, 'cut_below', 'Cut off the bottom', 'cut_above', 'Blocks to take off the bottom of the model, such as the legs for a bust. The cut is flat, at one exact layer.'),
       cutSlider(f, 'cut_above', 'Cut off the top', 'cut_below', 'Blocks to take off the top of the model.'),
@@ -136,7 +135,7 @@ function buildShape(pane, s) {
     f.group('Inside', () => [
       f.toggle({ key: 'hollow', label: 'Hollow: keep only the outer shell', help: 'Removes every block that cannot be seen from outside. The fewest blocks to gather and place.' }),
       f.toggle({ key: 'fill_interior', label: 'Fill the inside solid', help: 'Fills closed-off spaces inside the model with blocks. With Hollow also on you get one clean outer shell with nothing inside.' }),
-    ]),
+    ], { auto: autoFor('inside') }),
     f.group('Advanced', () => [
       f.select({ key: 'algorithm', label: 'Surface method', help: 'How the model’s surface is turned into blocks. Standard suits almost everything.',
         options: [['ray', 'Standard'], ['bvh_ray', 'Standard, all surfaces (bvh_ray)'], ['ncrb', 'Tighter shell (ncrb)'], ['bvh_ray_thickness', 'Thicker walls, fewer holes'], ['solid', 'Solid (watertight models)']] }),
@@ -166,6 +165,11 @@ function drawCut(st) {
 function buildColour(pane, s) {
   const f = s.form;
   pane.append(
+    h('div', { class: 'row wrap', style: { gap: '6px', padding: '10px 0 2px' } },
+      button('Try different looks', { kind: 'primary', cls: 'sm', ic: 'image', tip: 'Builds the model a few different ways (auto tone, lights, dither, contrast…) and shows them side by side. Click the one you like.',
+        onclick: () => openPreviews('looks') }),
+      button('Auto everything', { cls: 'sm', ic: 'check', tip: 'Picks good settings for orientation, inside, colours, simplify and matching in one go (and the light, for two-block builds). Undo puts them back.',
+        onclick: () => autoFor('all')() })),
     f.group('Adjust', () => [
       f.slider({ key: 'brightness', label: 'Brightness', min: -0.5, max: 0.5, step: 0.01 }),
       f.slider({ key: 'contrast', label: 'Contrast', min: 0.2, max: 2.5, step: 0.01 }),
@@ -176,7 +180,7 @@ function buildColour(pane, s) {
       autoNote = h('div', { class: 'sub', hidden: true }),
       f.toggle({ key: 'auto_levels', label: 'Old auto levels', visible: x => !!x.auto_levels,
         help: 'The old plain stretch this project was made with. It can wash skin out to white or do nothing at all. Turn it off and use Auto tone instead.' }),
-    ], { note: 'These change the model’s own colours before blocks are matched to them.' }),
+    ], { note: 'These change the model’s own colours before blocks are matched to them.', auto: autoFor('adjust') }),
     f.group('Light & shadows', () => [
       f.toggle({ key: 'light', label: 'Shine a light on it', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
       lightControls(s),
@@ -186,7 +190,7 @@ function buildColour(pane, s) {
       f.slider({ key: 'light_azimuth', label: 'Light from', min: -180, max: 180, step: 5, unit: '°', enabled: x => !!x.light,
         help: 'The exact angle, if you want it. 0 = straight from the front (the side the Front view shows). Negative comes from the left, positive from the right, ±180 from behind.' }),
       f.slider({ key: 'light_elevation', label: 'Light height', min: -45, max: 90, step: 5, unit: '°', enabled: x => !!x.light, help: '0 = level with the model, 90 = straight down from above, below 0 = from underneath.' }),
-    ], { id: 'light', collapsed: false }),
+    ], { id: 'light', collapsed: false, auto: autoFor('light') }),
     f.group('Simplify', () => [
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0,
         help: 'Rounds each colour to this many steps per channel before matching (quantise). Lower gives a flatter, poster look; 0 turns rounding off.' }),
@@ -196,7 +200,7 @@ function buildColour(pane, s) {
       toneNote = h('div', { class: 'sub', hidden: true }),
       f.slider({ key: 'kmeans', label: 'Limit colours', min: 0, max: 64, step: 1, off: 0,
         help: 'Reduces the model to this many colours before matching (k-means). Fewer colours usually means fewer block types. 0 = no limit.' }),
-    ]));
+    ], { auto: autoFor('simplify') }));
 }
 
 // ---- the light: a ball to drag, a spot to click, the camera, presets; a sun in the 3D view --------
@@ -310,6 +314,55 @@ function drawSun(over) {
 }
 function drawLight() { if (pad) pad.draw(); drawSun(); }
 
+// ---- Auto buttons and preview grids ------------------------------------------------------------------
+function autoFor(group) {
+  return async () => {
+    try {
+      await studio.flush();
+      const r = await api('api/auto', { group });
+      if (Object.keys(r.patch).length) { studio.change(r.patch); studio.form.sync(); drawLight(); }
+      toast(r.note, { kind: 'ok', action: Object.keys(r.patch).length ? { label: 'Undo', run: () => studio.undo() } : null });
+    } catch (e) { fail(e); }
+  };
+}
+const PREVIEW_VIEWS = ['south', 'north', 'east', 'west', 'top', 'iso'];
+async function openPreviews(kind) {
+  const v = studio.view, snap = v && v.lastView, view = { front: 'south', back: 'north', left: 'west', right: 'east' }[snap] || (PREVIEW_VIEWS.includes(snap) ? snap : 'south');
+  let job = null, last = '';
+  try { await studio.flush(); job = (await api('api/previews', { kind, view })).job; } catch (e) { return fail(e); }
+  const gridEl = h('div', { class: 'pgrid' }), status = h('p', { class: 'note' }, 'Starting…');
+  const dlg = modal({ title: kind === 'sizes' ? 'Compare sizes' : 'Try different looks', size: 'wide',
+    body: [h('p', { class: 'note' }, kind === 'sizes'
+      ? 'The same model at several sizes, from the front, with a close-up of the face. Bigger always shows a little more detail; pick the smallest one whose face you are happy with. Click one to use it.'
+      : 'Your model built a few different ways, from the front. Click the one you like: it becomes your settings, and Undo goes back.'), status, gridEl],
+    actions: [{ label: 'Close', kind: 'ghost' }], onClose: () => { previewDlg = null; } });
+  const fmt = n => n.toLocaleString();
+  previewDlg = {
+    draw(p) {
+      if (!p || p.job !== job) return;
+      const sig = JSON.stringify([p.done, p.running, p.error, p.items.length]);
+      if (sig === last) return;
+      last = sig;
+      status.textContent = p.error ? 'Something went wrong: ' + p.error : p.running ? `Building ${Math.min(p.done + 1, p.total)} of ${p.total}… (each one takes a few seconds)` : `${p.items.length} to compare.`;
+      clear(gridEl);
+      p.items.forEach((it, i) => {
+        const img = h('img', { src: `api/preview/${p.job}-${i}.png`, alt: it.label });
+        const face = it.face ? h('img', { class: 'face', src: `api/preview/${p.job}-${i}-face.png`, alt: 'face' }) : null;
+        const sh = it.total / 1728, now = !Object.keys(it.patch).length || (it.patch.size && it.patch.size === studio.S.size);
+        gridEl.append(h('button', { type: 'button', class: 'ptile' + (now ? ' now' : ''), tip: now ? 'What you have now' : 'Use this',
+          onclick: () => { if (!now) { studio.change(it.patch); studio.form.sync(); drawLight(); toast(`Using “${it.label}”`, { kind: 'ok', action: { label: 'Undo', run: () => studio.undo() } }); } dlg.close && dlg.close(); } },
+          h('div', { class: 'pimg' }, face, img),
+          h('b', null, it.label),
+          h('small', { class: 'muted' }, `${fmt(it.total)} blocks · ${sh >= 1 ? sh.toFixed(1) + ' shulkers' : Math.ceil(it.total / 64) + ' stacks'} · ${it.types} kinds`),
+          it.short ? h('small', { class: 'badge warn' }, `${fmt(it.short)} more than your stash has`) : null,
+          kind === 'sizes' ? h('small', { class: 'faint' }, `${it.dims[0]} × ${it.dims[1]} × ${it.dims[2]}`) : null));
+      });
+      for (let i = p.items.length; i < p.total && p.running; i++) gridEl.append(h('div', { class: 'ptile wait' }, h('div', { class: 'pimg' }, h('span', { class: 'spinner' })), h('b', { class: 'faint' }, '…')));
+    },
+  };
+  previewDlg.draw(studio.state.previews);
+}
+
 // ---- Blocks -----------------------------------------------------------------------------------
 function readPalette(S) {   // settings → the editor's working copy
   const p = S.palette || {};
@@ -398,7 +451,7 @@ function buildBlocks(pane, s) {
         options: [['replace_falling', 'Swap the ones that would fall'], ['replace_fallable', 'Never use them'], ['do_nothing', 'Use them anyway']] }),
       f.number({ key: 'min_blocks', label: 'Fewest of a kind', min: 0, max: 100000, step: 1, unit: 'blocks',
         help: 'Block types the build would use fewer times than this are swapped for the nearest block that stays, so there are fewer kinds to carry. 0 = off.' }),
-    ]),
+    ], { auto: autoFor('matching') }),
     f.group('Advanced', () => [
       f.toggle({ key: 'contextual', label: 'Match the faces you can see', help: 'Compares each block’s visible faces rather than its overall colour (contextual averaging). Matters for blocks whose top and sides differ, like logs.' }),
       f.seg({ key: 'colour_space', label: 'Colour distance', options: [['rgb', 'RGB'], ['lab', 'LAB']], help: 'How “closest colour” is measured. LAB follows the eye more closely and often picks fewer block types.' }),
@@ -469,20 +522,7 @@ function onState(st) {
   drawCut(st);
   if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
   if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';
-  const sc = st.scan || { results: [] }, key = JSON.stringify(sc);
-  if (scanBtn) scanBtn.disabled = !!sc.running || !!(studio.S && studio.S.unlink) || !st.model_path;
-  if (key !== scanKey && scanBox) {
-    scanKey = key;
-    scanMsg.textContent = sc.error || (sc.running ? `Trying sizes… ${sc.done}/${sc.total}` : '');
-    clear(scanBox);
-    if (sc.results && sc.results.length) {
-      const list = h('div', { class: 'scan' }), shown = sc.results.slice(0, 9);
-      const lo = Math.min(...shown.map(r => r.quality)), span = Math.max(0.01, shown[0].quality - lo);   // bars compare these sizes with each other
-      shown.forEach((r, i) => list.append(h('button', { type: 'button', class: i === 0 ? 'best' : '', tip: `Gaps in the surface: ${(100 * r.holes).toFixed(1)}% overall, ${(100 * r.head_holes).toFixed(1)}% near the top`,
-        onclick: () => { studio.change({ size: r.size }); studio.form.sync(); } },
-        h('b', null, r.size), h('span', { class: 'q' }, h('i', { style: { width: (12 + 88 * (r.quality - lo) / span).toFixed(0) + '%' } })), h('span', { class: 'muted tnum' }, i === 0 ? `best · ${r.quality.toFixed(1)}` : r.quality.toFixed(1)))));
-      scanBox.append(list, h('p', { class: 'note tight' }, 'Click a size to use it.'));
-    }
-  }
+  if (sizesBtn) sizesBtn.disabled = !!(studio.S && studio.S.unlink) || !st.model_path;
+  if (previewDlg) previewDlg.draw(st.previews);
   if (detail && !hovered) drawDetail();
 }

@@ -232,7 +232,7 @@ function buildPicture(pane, s) {
       f.slider({ key: 'image_threshold', label: 'Ink cut-off', min: 0.02, max: 0.98, step: 0.01, visible: x => x.image_mode === 'stencil', enabled: x => !!x.image, help: 'Pixels darker than this become blocks.' }),
       f.toggle({ key: 'image_invert', label: 'Use the light parts instead', visible: x => x.image_mode === 'stencil', enabled: x => !!x.image }),
       f.number({ key: 'image_size', label: 'Picture size', min: 0, max: 2000, unit: 'blocks', enabled: x => !!x.image, help: 'Size of the picture along the side you set on the Text tab. 0 = the same as the design.' }),
-    ]),
+    ], { auto: artAuto('stencil') }),
     f.group('Where the picture and text go', () => [
       f.select({ key: 'image_place', label: 'Picture goes', options: [['behind', 'Behind the text'], ['left', 'Left of the text'], ['right', 'Right of the text'], ['above', 'Above the text'], ['below', 'Below the text']], enabled: both,
         help: 'Where the picture sits next to the main text: behind it, or beside it on one side.' }),
@@ -251,11 +251,13 @@ function buildPicture(pane, s) {
       f.select({ key: 'palette', label: 'Palette', enabled: x => colour(x) && !(x.image_blocks || []).length, help: 'The blocks a coloured picture may use, unless you choose your own below.',
         options: [{ group: 'Your palettes', options: s.cat.palettes.filter(p => p.yours).map(p => [p.name, p.name]) }, { group: 'Built in', options: s.cat.palettes.filter(p => !p.yours).map(p => [p.name, p.name]) }].filter(g => g.options.length) }),
       buildPicBlocks(s),
+      f.slider({ key: 'auto_tone', label: 'Auto tone', min: 0, max: 100, step: 5, off: 0, unit: '%', view: v => Math.round(100 * v), model: v => v / 100, enabled: colour,
+        help: 'Brightens a dull or dark picture and spreads its shadows and highlights, without washing skin out or changing any colour. 0 = off.' }),
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0, enabled: colour, help: 'Rounds each colour before matching. Lower is flatter; 0 turns rounding off.' }),
       f.seg({ key: 'dither_mode', label: 'Dithering', options: [['off', 'Off'], ['ordered', 'Pattern'], ['random', 'Random']], enabled: colour, help: 'Mixes neighbouring blocks so in-between colours look right from a distance.' }),
       f.slider({ key: 'dither_magnitude', label: 'Dither strength', min: 0, max: 64, step: 1, enabled: x => colour(x) && x.dither_mode !== 'off' }),
       f.slider({ key: 'smoothness', label: 'Calm textures', min: 0, max: 2, step: 0.01, enabled: colour, help: 'Higher prefers even-looking blocks over busy ones.' }),
-    ], { note: 'Only for a picture turned into coloured blocks.' }));
+    ], { note: 'Only for a picture turned into coloured blocks.', auto: artAuto('colours') }));
   drawPicture();
 }
 function drawPicture() {
@@ -433,4 +435,16 @@ function drawPlace() {
   for (const b of compass.querySelectorAll('button')) { b.classList.toggle('on', b.dataset.dir === S.facing); b.disabled = corner; }
   compass.style.opacity = corner ? 0.45 : 1;
   facingLabel.textContent = corner ? 'Set by the corner you picked below.' : wall ? `The front points ${S.facing}. Stand to the ${S.facing} of it to read it.` : `The top of the text points ${S.facing}.`;
+}
+
+// ---- Auto buttons ------------------------------------------------------------------------------
+function artAuto(group) {
+  return async () => {
+    try {
+      await studio.flush();
+      const r = await api('api/auto', { group });
+      if (Object.keys(r.patch).length) { studio.change(r.patch); studio.form.sync(); }
+      toast(r.note, { kind: 'ok', action: Object.keys(r.patch).length ? { label: 'Undo', run: () => studio.undo() } : null });
+    } catch (e) { fail(e); }
+  };
 }

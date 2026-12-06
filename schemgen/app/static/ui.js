@@ -409,7 +409,7 @@ export class Form {
   /** A field drawn by the caller: custom({key, label, help, show(v, settings), el}) */
   custom(f) { return this._row(f, f.el, f.end || []); }
 
-  group(title, kids, { id, collapsed, note } = {}) {
+  group(title, kids, { id, collapsed, note, auto } = {}) {
     const g = { fields: [] };
     const before = this.fields.length;
     const built = typeof kids === 'function' ? kids() : kids;
@@ -417,13 +417,16 @@ export class Form {
     const reset = h('button', { class: 'greset', type: 'button', tip: `Put every "${title}" setting back to its starting value`,
       onclick: e => { e.preventDefault(); const patch = {}; const d = this.defaults(); for (const f of g.fields) patch[f.key] = clone(d[f.key]); this.change(patch, { live: false }); this.sync(); } }, 'reset');
     g.resetEl = reset; this.groups.push(g);
+    // "Auto": works out good settings for this group (auto() does the asking and applying)
+    const autoBtn = auto && h('button', { class: 'gauto', type: 'button', tip: `Pick good "${title}" settings for this model`,
+      onclick: async e => { e.preventDefault(); e.stopPropagation(); autoBtn.disabled = true; try { await auto(); } finally { autoBtn.disabled = false; } } }, icon('check'), 'Auto');
     if (collapsed != null) {
       const open = store.get('grp:' + id, !collapsed);
-      const d = h('details', { class: 'group', open }, h('summary', null, title, reset), note && h('p', { class: 'note' }, note), built);
+      const d = h('details', { class: 'group', open }, h('summary', null, title, autoBtn, reset), note && h('p', { class: 'note' }, note), built);
       d.addEventListener('toggle', () => store.set('grp:' + id, d.open));
       return d;
     }
-    return h('section', { class: 'group' }, h('div', { class: 'gh' }, h('h3', null, title), reset), note && h('p', { class: 'note' }, note), built);
+    return h('section', { class: 'group' }, h('div', { class: 'gh' }, h('h3', null, title), autoBtn, reset), note && h('p', { class: 'note' }, note), built);
   }
 
   /** Redraw every field from the settings; also updates reset buttons and enabled/visible state. */

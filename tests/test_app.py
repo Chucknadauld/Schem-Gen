@@ -138,6 +138,26 @@ def test_model_from_drop_to_export_and_project_management(client, tmp_path):
     client.settle("1")
     assert client.json(url + "api/state")["notes"]["auto_tone"].startswith("Auto tone")
     assert "strength: 0.8" in client.get(url + "api/yaml").read().decode()
+    # preview grids: looks and sizes, each with pictures; a second job replaces the first
+    for kind in ("looks", "sizes"):
+        job = client.post(url + "api/previews", {"kind": kind})["job"]
+        for _ in range(300):
+            p = client.json(url + "api/state")["previews"]
+            if p["job"] == job and not p["running"]:
+                break
+            time.sleep(0.05)
+        assert p["error"] is None and len(p["items"]) == p["total"] >= 3
+        assert p["items"][0]["label"] in ("As it is now", "4 blocks") and p["items"][0]["total"] > 0
+        assert client.get(url + f"api/preview/{job}-0.png").read()[:4] == b"\x89PNG"
+        if kind == "sizes":
+            assert client.get(url + f"api/preview/{job}-1-face.png").read()[:4] == b"\x89PNG"
+            assert any(it["patch"] == {"size": 6} for it in p["items"])
+    assert client.post(url + "api/previews", {"kind": "nope"})["status"] == 400
+    # auto buttons: every group answers with settings and a sentence
+    for group in ("orientation", "inside", "adjust", "light", "simplify", "matching", "all"):
+        r = client.post(url + "api/auto", {"group": group})
+        assert isinstance(r["patch"], dict) and r["note"]
+    assert client.post(url + "api/auto", {"group": "all"})["patch"]["hollow"] is True
     top = client.post(url + "api/light/at", {"block": [3, 5, 3]})
     assert top["elevation"] > 60
     side = client.post(url + "api/light/at", {"block": [5, 3, 3]})

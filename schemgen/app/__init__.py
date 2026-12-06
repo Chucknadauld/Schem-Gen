@@ -333,6 +333,8 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "blocks":
             payload = s.blocks_payload(design=q.get("design") == "1")
             self._json(payload or {"count": 0, "dims": [0, 0, 0], "atlasSize": 1})
+        elif route.startswith("preview/") and route.endswith(".png") and o.kind == "model":
+            self._send(200, s.preview_png(route[len("preview/") : -len(".png")]), "image/png")
         elif route == "sheet.png":
             if s.atlas.sheet_path is None:
                 raise FileNotFoundError("this atlas has no texture sheet")
@@ -493,9 +495,11 @@ class AppHandler(BaseHTTPRequestHandler):
             model = finish_upload(token)
             s.open_model(model)
             self._json({"ok": True, "model": str(model)})
-        elif route == "scan" and o.kind == "model":
-            s.start_scan(int(body.get("target") or s.latest["size"]), int(body.get("span") or 8))
-            self._json({"ok": True})
+        elif route == "auto":  # recommended settings for one group of controls
+            self._json(s.auto(str(body.get("group") or "all")))
+        elif route == "previews" and o.kind == "model":
+            s.start_previews(str(body.get("kind") or "looks"), str(body.get("view") or "south"))
+            self._json({"ok": True, "job": s.previews["job"]})
         elif route == "pose/resolve" and o.kind == "model":
             self._json(s.pose_resolve(str(body.get("name") or "")))
         elif route == "pose/save" and o.kind == "model":

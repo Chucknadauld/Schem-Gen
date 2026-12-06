@@ -46,6 +46,7 @@ from .place import FACINGS, normalise_facing
 
 EXTRA_DEFAULTS: dict[str, Any] = {
     "palette": "all",
+    "auto_tone": 0.0,  # picture colours: 0 = off, up to 1 = the full correction
     "quantise": 32.0,
     "dither_mode": "ordered",
     "dither_magnitude": 32.0,
@@ -71,13 +72,15 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         if isinstance(pal, dict)
         else "all"
     )
-    s.update(quantise=0.0, dither_mode="off")
+    s.update(quantise=0.0, dither_mode="off", auto_tone=0.0)
     for mod in cfg.voxel_modifiers:
         try:
             name, params = normalise_modifier(mod)
         except (TypeError, ValueError):
             continue
-        if name == "quantise":
+        if name == "auto_tone":
+            s["auto_tone"] = float(params.get("strength", 1.0))
+        elif name == "quantise":
             s["quantise"] = float(params.get("factor", 32))
         elif name == "dither":
             s["dither_mode"] = str(params.get("mode", "ordered"))
@@ -92,6 +95,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     cfg.art = ArtConfig(**{k: copy.deepcopy(s[k]) for k in ART_KEYS if k in s})
     cfg.seed = int(s.get("seed", 0))
     mods: list[Any] = []
+    if float(s.get("auto_tone", 0)) > 0:
+        mods.append({"auto_tone": {"strength": float(s["auto_tone"])}})
     if float(s.get("quantise", 0)) > 0:
         mods.append({"quantise": {"factor": float(s["quantise"])}})
     if s.get("dither_mode", "off") != "off" and float(s.get("dither_magnitude", 0)) > 0:
@@ -101,6 +106,20 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
                          smoothness=float(s.get("smoothness", 0.2)))  # fmt: skip
     cfg.block_modifiers = with_touchups(cfg.block_modifiers, s.get("touchups"))
     return cfg
+
+
+def otsu_threshold(values: Any, bins: int = 256) -> float:
+    """The cut (0..1) that best splits `values` into two groups (Otsu's method)."""
+    hist, edges = np.histogram(np.clip(values, 0, 1), bins=bins, range=(0.0, 1.0))
+    p = hist.astype(np.float64) / max(hist.sum(), 1)
+    centres = (edges[:-1] + edges[1:]) / 2
+    w0 = np.cumsum(p)
+    m = np.cumsum(p * centres)
+    total = m[-1]
+    w1 = 1.0 - w0
+    between = np.where((w0 > 0) & (w1 > 0), (total * w0 - m) ** 2 / np.maximum(w0 * w1, 1e-12), 0.0)
+    best = np.flatnonzero(between >= between.max() * (1 - 1e-9))  # a flat top: take its middle
+    return float(edges[int(round(best.mean())) + 1])
 
 
 def images_dir() -> Path:
@@ -277,6 +296,47 @@ class ArtSession:
             raise FileNotFoundError(f"picture not found: {image}")
         ctype = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
         return path.read_bytes(), ctype
+
+    def auto(self, group: str) -> dict[str, Any]:
+        """Recommended settings for one group: {"patch", "note"} (see `StudioSession.auto`)."""
+        from PIL import Image
+
+        from ..userconfig import palette_search_dirs
+        from . import picture_palette
+
+        cfg = self.config()
+        image = cfg.art.image
+        if group in ("stencil", "colours") and not image:
+            return {"patch": {}, "note": "Add a picture first."}
+        if group == "stencil":
+            path = cfg.resolve_path(str(image)).expanduser()
+            rgba = np.asarray(Image.open(path).convert("RGBA"), dtype=np.float64) / 255.0
+            luma = (rgba[..., :3] @ np.array([0.2126, 0.7152, 0.0722]))[rgba[..., 3] > 0.5]
+            cut = otsu_threshold(luma) if luma.size else 0.5
+            cut = round(float(np.clip(cut, 0.02, 0.98)), 2)
+            note = f"Ink cut-off {cut:.2f}: where this picture splits best into its dark and light parts."
+            return {"patch": {"image_mode": "stencil", "image_threshold": cut}, "note": note}
+        if group == "colours":
+            path = cfg.resolve_path(str(image)).expanduser()
+            rgba = np.asarray(Image.open(path).convert("RGBA"), dtype=np.float64) / 255.0
+            cols = rgba[..., :3][rgba[..., 3] > 0.5].reshape(-1, 3)
+            if len(cols) > 20000:
+                cols = cols[np.random.default_rng(0).choice(len(cols), 20000, replace=False)]
+            pal = resolve_palette(cfg.assign.palette, self.atlas, search_dirs=palette_search_dirs(cfg))
+            idx = self.atlas.index_of(list(picture_palette(cfg.art, self.atlas, pal).blocks))
+            gap = 0.06
+            if len(cols) and idx:
+                ref = np.clip(self.atlas.colours[idx][:, :3], 0, 1)
+                gap = float(np.sqrt(((cols[:, None, :] - ref[None]) ** 2).sum(axis=2)).min(axis=1).mean())
+            magnitude = float(np.clip(round(gap * 255 * 1.2), 8, 32))
+            patch = {"auto_tone": 1.0, "quantise": 32.0, "dither_mode": "ordered", "smoothness": 0.2}
+            patch["dither_magnitude"] = magnitude
+            note = (
+                f"Auto tone on, dither {magnitude:.0f}: the picture's colours sit on average {gap * 255:.0f} "
+                "steps from the nearest block."
+            )
+            return {"patch": patch, "note": note}
+        raise ValueError(f"no auto settings for {group!r}")
 
     def block_at(self, block: list[float]) -> dict[str, Any]:
         """The block at `block` (the 3D view's block coordinates), for the brush's picker."""
