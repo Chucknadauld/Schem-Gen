@@ -526,6 +526,60 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def batch_models(paths: list[str]) -> list[Path]:
+    """Model files named on the command line; a folder adds the 3-D models inside it."""
+    from .importers import archive
+
+    out: list[Path] = []
+    for raw in paths:
+        p = Path(raw).expanduser()
+        if p.is_dir():
+            found = [f for f in p.rglob("*") if f.is_file() and f.suffix.lower() in archive.SHAPE_EXTS]
+            out.extend(sorted(f for f in found if not f.name.startswith(".")))
+        elif p.is_file():
+            out.append(p)
+        else:
+            raise FileNotFoundError(f"no such file or folder: {raw}")
+    if not out:
+        raise ValueError("no models found")
+    return out
+
+
+def cmd_batch(args: argparse.Namespace) -> int:
+    from .batch import look_config, run_batch
+    from .pipeline import default_schematics_dir
+    from .studio import install_target
+    from .userconfig import load_layered
+
+    models = batch_models(args.models)
+    base = load_layered()
+    look, look_name = look_config(args.like, base)
+    install_dir = None
+    if args.folder:
+        root = (
+            Path(base.export.install_dir).expanduser()
+            if base.export.install_dir
+            else default_schematics_dir()
+        )
+        install_dir = install_target(root, args.folder)
+    print(f"Building {len(models)} model{'s' if len(models) != 1 else ''} like {look_name}")
+
+    def show(i: int, item: dict[str, Any]) -> None:
+        if item["status"] == "running":
+            print(f"[{i + 1}/{len(models)}] {item['name']}…", flush=True)
+        elif item["ok"]:
+            where = f", copied to {Path(item['installed'][0]).parent}" if item.get("installed") else ""
+            print(f"    {item['total']:,} blocks ({item['shulkers']} shulkers) in {item['folder']}{where}")
+        else:
+            print(f"    failed: {item['error']}")
+
+    results = run_batch(models, look, Path(args.out), args.format, args.size, args.install, install_dir,
+                        save_projects=not args.no_projects, on_item=show)  # fmt: skip
+    bad = [r for r in results if not r["ok"]]
+    print(f"Done: {len(results) - len(bad)} built" + (f", {len(bad)} failed" if bad else ""))
+    return 1 if bad else 0
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     from .atlas import load_atlas
     from .exporters import load_blocks
@@ -1107,6 +1161,7 @@ Start here
 
 Without the browser
   convert     model -> schematic, 3D viewer, previews and materials list in one go
+  batch       many models, one look: each built like a saved project (or your defaults)
   art         text and/or a picture -> a flat wall, floor or ceiling design
   generate    build from a Python script instead of a model
 
@@ -1128,6 +1183,11 @@ Stage by stage
 """
 
 EXAMPLES = {
+    "batch": """\
+examples:
+  schemgen batch ~/Downloads/statues/ --like braid_woman
+  schemgen batch a.glb b.glb c.fbx --like japan-young-woman --size 220 --install --folder gooner
+  schemgen batch *.stl --format litematic --format schem -o out/batch1""",
     "convert": """\
 examples:
   schemgen convert statue.glb -o out/statue --size 200 --palette wool --hollow --report
@@ -1171,6 +1231,7 @@ USAGE = {
     "view": "schemgen view BUILD [-o viewer.html]",
     "generate": "schemgen generate --script FILE [-o out/NAME] [options]",
     "studio": "schemgen studio [MODEL | SAVED NAME | project.yaml] [options]",
+    "batch": "schemgen batch MODEL|FOLDER [MODEL ...] [--like PROJECT] [--size N] [--install --folder SUB]",
     "art": 'schemgen art "TEXT" [--image PICTURE] [-o out/NAME] [options]',
     "art-studio": 'schemgen art-studio ["TEXT" | SAVED NAME] [options]',
     "palette": "schemgen palette list | show NAME | preview NAME | from-stash EXPORT.json",
@@ -1222,6 +1283,36 @@ def build_parser() -> argparse.ArgumentParser:
         add(p)
     _add_common(p)
     p.set_defaults(func=cmd_convert)
+
+    p = _command(
+        sub,
+        "batch",
+        "many models, one look: each built like a saved project (or your defaults)",
+        "Build several models with the same settings: those of a saved project (--like), or what a new "
+        "studio starts with. The project's rotation, pose and hand touch-ups are left out, since they "
+        "belong to its own model. Each model gets its own out/NAME/ folder and is saved as a project, "
+        "so you can open it in the studio to touch it up.",
+    )
+    p.add_argument("models", nargs="+", help="model files, or folders holding them")
+    p.add_argument(
+        "--like", metavar="PROJECT", help="a saved project's name or a project.yaml to copy the look from"
+    )
+    p.add_argument("--size", type=int, help="blocks along the measured side (default: the project's)")
+    p.add_argument(
+        "-o", "--out", default="out", metavar="DIR", help="where the run folders go (default out/)"
+    )
+    p.add_argument(
+        "--format", action="append", metavar="EXT", help="litematic (default), schem, nbt, schematic, ..."
+    )
+    p.add_argument(
+        "--install", action=argparse.BooleanOptionalAction, default=None,
+        help="copy each schematic into Minecraft (default: your settings file)",
+    )  # fmt: skip
+    p.add_argument(
+        "--folder", metavar="SUB", help="a folder inside the Minecraft schematics folder, e.g. gooner"
+    )
+    p.add_argument("--no-projects", action="store_true", help="do not save each result as a project")
+    p.set_defaults(func=cmd_batch)
 
     p = _command(sub, "voxelise", "model → voxel grid .npz (first stage on its own)")
     p.add_argument("input", nargs="?", help="the model file")

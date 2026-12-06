@@ -98,6 +98,49 @@ class App:
         self._lock = threading.Lock()
         self._next = 1
         self.quit: Callable[[], None] | None = None  # set by `serve`: stops the server (the page's Quit)
+        self.batch: dict[str, Any] = {"job": 0, "running": False, "look": "", "items": [], "error": None}
+
+    # -- batch: many models, one look ---------------------------------------------------------------
+    def start_batch(self, models: list[tuple[str, Path]], look: str, size: int | None, formats: list[str],
+                    install: bool, install_sub: str) -> int:  # fmt: skip
+        """Build `models` ([(name, file)]) like the saved project `look` ("" = your defaults) in a
+        background thread; progress is in `self.batch`."""
+        from ..batch import look_config, run_batch
+        from ..pipeline import default_schematics_dir
+        from ..studio import install_target
+
+        if self.batch["running"]:
+            raise ValueError("a batch is already running")
+        if not models:
+            raise ValueError("pick some models first")
+        base = self.load_config()
+        cfg, look_name = look_config(look or None, base)
+        root = (
+            Path(base.export.install_dir).expanduser()
+            if base.export.install_dir
+            else default_schematics_dir()
+        )
+        target = install_target(root, install_sub)
+        job = int(self.batch["job"]) + 1
+        items = [{"name": n, "status": "waiting"} for n, _ in models]
+        self.batch = {"job": job, "running": True, "look": look_name, "items": items, "error": None}
+
+        def on_item(i: int, item: dict[str, Any]) -> None:
+            items[i] = item
+            self.batch = {**self.batch, "items": list(items)}
+
+        def run() -> None:
+            try:
+                run_batch(
+                    [m for _, m in models], cfg, Path("out"), formats, size, install, target, on_item=on_item
+                )
+            except Exception as exc:  # noqa: BLE001 — shown on the page
+                self.batch = {**self.batch, "error": f"{type(exc).__name__}: {exc}"}
+            finally:
+                self.batch = {**self.batch, "running": False}
+
+        threading.Thread(target=run, daemon=True).start()
+        return job
 
     # -- studios ---------------------------------------------------------------------------------
     def add(self, kind: str, session: Any) -> str:
@@ -181,7 +224,7 @@ class App:
     # -- home ------------------------------------------------------------------------------------
     def home(self) -> dict[str, Any]:
         from ..pipeline import default_schematics_dir
-        from ..studio import list_projects, projects_dir
+        from ..studio import install_subdirs, list_projects, projects_dir
         from ..userconfig import user_config_path
 
         cfg = self.load_config()
@@ -202,6 +245,10 @@ class App:
             "config_path": str(user_config_path()),
             "has_config": user_config_path().exists(),
             "install_dir": str(Path(install).expanduser() if install else default_schematics_dir()),
+            "install_default": bool(cfg.export.install),
+            "install_subdirs": install_subdirs(
+                Path(install).expanduser() if install else default_schematics_dir()
+            ),
             "out_dir": str(Path("out").resolve()),
             "samples": self.samples(),
             "can_quit": self.quit is not None,
@@ -316,6 +363,15 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if parts == ["home"]:
             self._json(self.app.home())
+        elif parts == ["batch"]:
+            self._json(self.app.batch)
+        elif len(parts) == 3 and parts[:2] == ["batch", "thumb"]:
+            items = self.app.batch["items"]
+            i = int(parts[2].removesuffix(".png"))
+            pic = items[i].get("preview") if 0 <= i < len(items) else None
+            if not pic or not Path(pic).is_file():
+                raise FileNotFoundError("no preview yet")
+            self._send(200, Path(pic).read_bytes(), "image/png")
         elif parts == ["thumb"]:
             p = project_picture(q.get("name", ""))
             if p is None:
@@ -403,6 +459,16 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "upload/split":  # several models dropped at once: one upload (and tab) each
             parts = split_upload(str(body.get("token") or ""))
             self._json({"ok": True, "parts": [{"token": t, "name": n} for t, n in parts]})
+        elif route == "batch/start":  # models uploaded as split parts, built with one look
+            models = [
+                (str(p.get("name") or ""), finish_upload(str(p.get("token") or "")))
+                for p in body.get("parts") or []
+            ]
+            size = int(body["size"]) if body.get("size") else None
+            formats = [str(f) for f in body.get("formats") or ["litematic"]]
+            look, sub = str(body.get("look") or ""), str(body.get("install_sub") or "")
+            job = app.start_batch(models, look, size, formats, bool(body.get("install")), sub)
+            self._json({"ok": True, "job": job})
         elif route == "upload/done":  # a model dropped on the home screen opens in its own studio
             model = finish_upload(str(body.get("token") or ""))
             self._json({"ok": True, "url": app.path(app.new_model(model)), "model": str(model)})

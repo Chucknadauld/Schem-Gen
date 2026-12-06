@@ -378,7 +378,8 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px sol
 
 /* ---- home ---- */
 .home { max-width: 1080px; margin: 0 auto; padding: calc(var(--top) + 28px) 24px 60px; }
-.hero { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
+.hero { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 16px; }
+@media (max-width: 1100px) { .hero { grid-template-columns: 1fr 1fr; } .hero > :first-child { grid-column: 1 / -1; } }
 @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .start { padding: 22px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: border-color 0.12s, background 0.12s; text-align: left; color: var(--text); font: inherit; min-height: 168px; }

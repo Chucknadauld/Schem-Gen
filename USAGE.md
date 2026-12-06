@@ -40,11 +40,22 @@ The panel on the right has five tabs:
 
 | tab | what is there |
 |---|---|
-| **Shape** | Size and which side it measures, "find the best size near this", each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; cut off the bottom or top (e.g. the legs, for a bust: a flat cut at one layer, with or without a floor over the cut, loose bits removed); hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
+| **Shape** | Size and which side it measures; **Compare sizes** (the model at six sizes from the front, each with a close-up of the face, its block count and whether your stash covers it; click one to use it); each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; cut off the bottom or top (e.g. the legs, for a bust: a flat cut at one layer, with or without a floor over the cut, loose bits removed); hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
 | **Pose** | Bend the model at its joints (see [Posing](#posing)): ready-made poses, dragging joints, rotation rings, mirroring, your own saved poses; adding a skeleton to a model that has none. |
-| **Colour** | Brightness, contrast, saturation, gamma; **auto tone** (0–100%: fixes dull or dark models without washing skin out, and says what it did); **light & shadows**: drag the sun on the ball, click the spot on the model you want lit, light it from where the camera is, or pick a preset (a sun in the 3D view shows where the light is); colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
+| **Colour** | **Try different looks** (the model built eight ways — auto tone, lights, little dither, contrast, vivid, calm textures — side by side; click one) and **Auto everything**; brightness, contrast, saturation, gamma; **auto tone** (0–100%: fixes dull or dark models without washing skin out, and says what it did); **light & shadows**: drag the sun on the ball, click the spot on the model you want lit, light it from where the camera is, or pick a preset (a sun in the 3D view shows where the light is); colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
 | **Blocks** | The palette: pick a ready-made one, then click blocks on or off (right-click selects one without changing it). Search, filter by family, sort by colour. For the selected block, a "use it less / more" slider (the per-block bias). The ⋯ saves the palette, pastes a list of block names, or copies it. Below: calm textures (smoothness), falling blocks, fewest of a kind, and advanced matching. |
 | **Materials** | What to gather, in shulker boxes, stacks and blocks, with a search and "copy list". Hover a row for Less / More / ✕ (take that block out of the palette). With a stock palette each row shows how many you own. Notes about the build (stock swaps, falling blocks) appear at the top. |
+
+Most groups have an **Auto** button that picks good settings for this model and says why (for
+dithering it measures how far your model's colours sit from your palette's blocks); undo puts
+them back.
+
+**Touch up** (under the view, or `P`): paint, add or remove blocks right on the build, or pick a
+block from it (Alt-click in any mode). Brush sizes 1–8 blocks; the block can be a mix
+(`stone*3, cobblestone`) for a random scatter. Touch-ups are saved with the project, survive a
+change of size (they scale with it), and come after every automatic step, but the gravity check
+still runs last: painted sand never hangs over air. It works the same in the art studio.
+**Before** (hold `B`, or hold the button) shows the build as it was before your last change.
 
 Every number can be typed, dragged up or down, or stepped with ↑ ↓ (Shift = ×10). A ↺ appears
 next to anything you changed and puts it back; each group has a **reset**; "Reset everything" is
@@ -53,7 +64,8 @@ in the ⋯ menu. **Undo / redo** (⌘Z / ⇧⌘Z) cover every change.
 - **Save** (⌘S) keeps the model and every setting under the name in the top bar. Change the name
   and save again to keep a second version.
 - **Export** (⌘E) writes the run folder `out/NAME/` (see below) in any of the formats, optionally
-  copies the schematic into Minecraft, and saves the project. The "done" screen opens the folder,
+  copies the schematic into Minecraft (into the schematics folder or any folder inside it: pick one
+  of yours or type a new name), and saves the project. The "done" screen opens the folder,
   the 3D viewer or the preview picture for you.
 - Drop another model on a studio to swap the model and keep your colour and block settings.
 - Press `?` for all the keys.
@@ -140,6 +152,14 @@ run produces goes into **one folder, `out/NAME/`**:
 `.nbt`, `.mcfunction`, `.zip`, `.glb`, `.json`) picks the format too; give `-o` several times for several
 formats. Without `-o` the folder is named after the model. Several runs can go at once; give
 each its own `-o`.
+
+**Batch** (home screen, or `schemgen batch`): many models built with one look, the settings of a
+saved project (or what a new studio starts with) minus that project's rotation, pose and
+touch-ups. Each model gets its own `out/NAME/` and is saved as a project to open and touch up:
+
+```sh
+uv run schemgen batch ~/Downloads/statues/ --like braid_woman --size 220 --install --folder gooner
+```
 
 `schemgen --help` is the overview; `schemgen convert --help` (and every other command) lists its
 options with examples.

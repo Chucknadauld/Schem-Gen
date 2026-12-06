@@ -687,6 +687,11 @@ export async function uploadFiles(files, base, onProgress = () => {}) {
   onProgress('Opening…');
   return api(`${base}upload/done`, { token });
 }
+/** Send dropped or picked files and split them into one part per model → [{token, name}]. */
+export async function uploadParts(files, onProgress = () => {}) {
+  const token = await sendFiles(files, '/api/', onProgress);
+  return (await api('/api/upload/split', { token })).parts;
+}
 /** A drop on the home screen: one model → {url} to open here; several → each opens in a new tab
  * (see openParts) → {opened, failed}. */
 export async function uploadModels(files, onProgress = () => {}) {
