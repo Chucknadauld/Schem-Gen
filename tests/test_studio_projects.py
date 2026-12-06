@@ -50,7 +50,8 @@ def _tweaked() -> dict:
     s.update(
         rotate=[90.0, 0.0, 15.0], swap_yz=True, mirror="x", size=9, axis="longest", algorithm="ncrb",
         fill_interior=True, hollow=True, brightness=0.1, contrast=1.3, saturation=1.7, gamma=0.9,
-        auto_levels=True, quantise=0.0, dither_mode="off", kmeans=12, smoothness=0.75, contextual=False,
+        auto_tone=0.65, auto_levels=True, quantise=0.0, dither_mode="off", kmeans=12, smoothness=0.75,
+        contextual=False,
         fallable="replace_fallable", lighting=True, light_threshold=4, colour_space="lab",
         palette={"name": "mine", "blocks": ["minecraft:white_wool", "minecraft:obsidian"],
                  "bias": {"minecraft:obsidian": -0.1}},

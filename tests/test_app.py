@@ -133,6 +133,16 @@ def test_model_from_drop_to_export_and_project_management(client, tmp_path):
     client.settle("1")
     assert "saturation: 1.5" in client.get(url + "api/yaml").read().decode()
 
+    # auto tone says what it did; a clicked spot on top of the cube puts the light overhead
+    client.post(url + "api/settings", {"auto_tone": 0.8})
+    client.settle("1")
+    assert client.json(url + "api/state")["notes"]["auto_tone"].startswith("Auto tone")
+    assert "strength: 0.8" in client.get(url + "api/yaml").read().decode()
+    top = client.post(url + "api/light/at", {"block": [3, 5, 3]})
+    assert top["elevation"] > 60
+    side = client.post(url + "api/light/at", {"block": [5, 3, 3]})
+    assert abs(side["azimuth"] - 90) < 20 and abs(side["elevation"]) < 20
+
     # another model dropped on the studio itself replaces the model there and keeps the look
     other = _obj(tmp_path, "other.obj").read_bytes()
     assert client.post(url + "api/upload?token=t9&name=other.obj", raw=other) == {"ok": True}

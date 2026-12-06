@@ -138,8 +138,8 @@ def stage_voxelise(mesh: Mesh, config: Config) -> VoxelGrid:
     return grid
 
 
-def stage_voxel_modifiers(grid: VoxelGrid, config: Config) -> VoxelGrid:
-    ctx = ModifierContext(seed=config.seed, base_dir=Path(config.base_dir or "."))
+def stage_voxel_modifiers(grid: VoxelGrid, config: Config, ctx: ModifierContext | None = None) -> VoxelGrid:
+    ctx = ctx or ModifierContext(seed=config.seed, base_dir=Path(config.base_dir or "."))
     out = apply_voxel_modifiers(grid, config.voxel_modifiers, ctx)
     for line in ctx.log:
         log.debug(line)

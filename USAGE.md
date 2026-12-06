@@ -42,7 +42,7 @@ The panel on the right has five tabs:
 |---|---|
 | **Shape** | Size and which side it measures, "find the best size near this", each side separately; quarter-turn buttons and fine rotation; stand up a Z-up model; mirror; cut off the bottom or top (e.g. the legs, for a bust: a flat cut at one layer, with or without a floor over the cut, loose bits removed); hollow / fill the inside; surface method. Changes here rebuild the shape when you let go (a few seconds on big models). |
 | **Pose** | Bend the model at its joints (see [Posing](#posing)): ready-made poses, dragging joints, rotation rings, mirroring, your own saved poses; adding a skeleton to a model that has none. |
-| **Colour** | Brightness, contrast, saturation, gamma, auto levels; colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
+| **Colour** | Brightness, contrast, saturation, gamma; **auto tone** (0–100%: fixes dull or dark models without washing skin out, and says what it did); **light & shadows**: drag the sun on the ball, click the spot on the model you want lit, light it from where the camera is, or pick a preset (a sun in the 3D view shows where the light is); colour steps (quantise), dithering, limit colours (k-means). Near-instant. |
 | **Blocks** | The palette: pick a ready-made one, then click blocks on or off (right-click selects one without changing it). Search, filter by family, sort by colour. For the selected block, a "use it less / more" slider (the per-block bias). The ⋯ saves the palette, pastes a list of block names, or copies it. Below: calm textures (smoothness), falling blocks, fewest of a kind, and advanced matching. |
 | **Materials** | What to gather, in shulker boxes, stacks and blocks, with a search and "copy list". Hover a row for Less / More / ✕ (take that block out of the palette). With a stock palette each row shows how many you own. Notes about the build (stock swaps, falling blocks) appear at the top. |
 
@@ -183,7 +183,8 @@ options with examples.
 - `--colours N` — reduce the model to N colours before matching.
 - `--vmod` — colour/voxel steps, repeatable, in order (`name:key=value,key=value`): `quantise:factor=32` (default),
   `dither:mode=ordered,magnitude=32` (default), `adjust:brightness=0.1,contrast=1.2,saturation=1.3,gamma=1`,
-  `auto_levels`, `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`,
+  `auto_tone:strength=1` (dull/dark models brighter without washing out; `auto_levels` is the older plain stretch),
+  `light:azimuth=-35,elevation=35,strength=0.4`, `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`,
   `palette_snap:file=colours.txt`, `remap:from=#ff0000,to=#0000ff,influence=40`, `hollow_fill:mode=hollow|fill`,
   `cut:below=0.45,above=0` (cut off that share of the height: flat, cut face closed, broken-off bits removed;
   `cap=false` / `tidy=false` turn those off), `downsample:factor=2`, `crop:min=0,0,0,max=50,50,50`, `translate:offset=0,10,0`, `mirror:axis=x`,

@@ -26,6 +26,7 @@ class ModifierContext:
     atlas: Any = None
     palette: Any = None
     log: list[str] = field(default_factory=list)
+    info: dict[str, Any] = field(default_factory=dict)  # notes for the user (e.g. what auto tone did)
 
     def rng(self, salt: int = 0) -> np.random.Generator:
         return np.random.default_rng(self.seed + salt)
@@ -105,6 +106,7 @@ def voxel_registry() -> dict[str, VoxelModifierFn]:
         "hollow_fill": hollow_fill.apply,
         "adjust": adjust.apply,
         "auto_levels": adjust.auto_levels,
+        "auto_tone": adjust.auto_tone,
         "light": light.apply,
         "noise": colour_ops.noise,
         "palette_snap": colour_ops.palette_snap,

@@ -37,6 +37,68 @@ def test_adjust_maths():
     assert levels.colours[0, 0] == pytest.approx(0.0) and levels.colours[2, 0] == pytest.approx(1.0)
 
 
+def _skin_model(n: int = 2000, seed: int = 0) -> np.ndarray:
+    """A bright-skinned figure with no real white in it: mostly skin, some black hair."""
+    rng = np.random.default_rng(seed)
+    skin = np.array([0.80, 0.62, 0.50]) * rng.uniform(0.85, 1.05, (n, 1))
+    hair = np.full((n // 4, 3), 0.04) + rng.uniform(0, 0.02, (n // 4, 3))
+    return np.clip(np.vstack([skin, hair]), 0, 1)
+
+
+def test_auto_tone_never_washes_skin_out():
+    rgb = _skin_model()
+    g = grid_from([[i, 0, 0] for i in range(len(rgb))], np.c_[rgb, np.ones(len(rgb))])
+    old = apply_voxel_modifiers(g, [{"auto_levels": {}}]).colours[:, :3]
+    new = apply_voxel_modifiers(g, [{"auto_tone": {}}]).colours[:, :3]
+    skin = slice(0, 2000)
+    # the old stretch pushes a lot of skin into a channel at full brightness; auto tone keeps it in range
+    assert (old[skin] >= 0.999).any(axis=1).mean() > 0.3
+    assert (new[skin] >= 0.999).any(axis=1).mean() < 0.02
+    # same hue: the channel ratios of skin are unchanged
+    np.testing.assert_allclose((new[skin] / new[skin].sum(1, keepdims=True)).mean(0),
+                               (rgb[skin] / rgb[skin].sum(1, keepdims=True)).mean(0), atol=0.01)  # fmt: skip
+    # the black hair stays black (not crushed further, not lifted to grey)
+    assert new[2000:].max() < 0.08
+
+
+def test_auto_tone_brightens_a_dull_model_and_says_so():
+    from schemgen.modifiers import ModifierContext
+
+    rng = np.random.default_rng(1)
+    rgb = np.array([0.45, 0.33, 0.28]) * rng.uniform(0.5, 1.2, (3000, 1))  # dim, flat
+    g = grid_from([[i, 0, 0] for i in range(len(rgb))], np.c_[rgb, np.ones(len(rgb))])
+    ctx = ModifierContext()
+    out = apply_voxel_modifiers(g, [{"auto_tone": {}}], ctx).colours[:, :3]
+    luma = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])  # noqa: E731
+    assert np.median(luma(out)) > np.median(luma(rgb)) + 0.03
+    assert np.ptp(np.percentile(luma(out), [5, 95])) > 1.3 * np.ptp(np.percentile(luma(rgb), [5, 95]))
+    assert ctx.info["auto_tone"].startswith("Auto tone brightened")
+    half = apply_voxel_modifiers(g, [{"auto_tone": {"strength": 0.5}}]).colours[:, :3]
+    assert np.median(luma(rgb)) < np.median(luma(half)) < np.median(luma(out))
+
+
+def test_auto_tone_leaves_a_full_range_model_alone():
+    from schemgen.modifiers import ModifierContext
+
+    v = np.linspace(0.0, 1.0, 1001)
+    g = grid_from([[i, 0, 0] for i in range(len(v))], np.c_[v, v, v, np.ones(len(v))])
+    ctx = ModifierContext()
+    out = apply_voxel_modifiers(g, [{"auto_tone": {}}], ctx)
+    np.testing.assert_allclose(out.colours[:, 0], v, atol=0.03)
+    assert "left this model alone" in ctx.info["auto_tone"]
+
+
+def test_surface_normal_points_out_of_a_hollow_shell():
+    from schemgen.modifiers.voxel.light import surface_normal
+
+    z, y, x = np.mgrid[:60, :60, :60]
+    d = np.sqrt((x - 30) ** 2 + (y - 30) ** 2 + (z - 30) ** 2)
+    occ = ((d < 22) & (d >= 21)).transpose(2, 1, 0)  # one block thick, indexed [x, y, z]
+    np.testing.assert_allclose(surface_normal(occ, np.array([30, 30, 51])), [0, 0, 1], atol=0.05)
+    np.testing.assert_allclose(surface_normal(occ, np.array([30, 51, 30])), [0, 1, 0], atol=0.05)
+    np.testing.assert_allclose(surface_normal(occ, np.array([9, 30, 30])), [-1, 0, 0], atol=0.05)
+
+
 # -- bias ------------------------------------------------------------------------------------------------
 def test_bias_favours_a_block(atlas):
     pal = resolve_palette(["minecraft:obsidian", "minecraft:crying_obsidian"], atlas)

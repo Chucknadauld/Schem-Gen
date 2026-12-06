@@ -11,7 +11,7 @@ even where the texture is flat (or when only two blocks are allowed):
 `L` points at the light: `azimuth` 0 = from the front (+z, the side the `south` preview shows),
 positive turns it toward +x, ±180 = from behind; `elevation` 0 = level, 90 = straight above.
 `strength` 0..1 is how dark the side facing away gets (1 = black); `occlusion` 0..1 darkens
-creases and folds. Lit faces keep their colour, so follow with `auto_levels` to brighten.
+creases and folds. Lit faces keep their colour, so follow with `auto_tone` to brighten.
 """
 
 from __future__ import annotations
@@ -70,6 +70,26 @@ def shadowed(solid: BoolArray, start: AnyArray, direction: AnyArray) -> BoolArra
             hit = _sample(solid, np.rint(pos[live]).astype(np.int64))
             out[s0 + live[hit]] = True
             live = live[~hit]
+    return out
+
+
+def surface_normal(occ: BoolArray, point: AnyArray) -> F32:
+    """Outward surface direction (unit (3,)) of a dense occupancy grid near `point` (grid
+    coordinates), the same smoothed direction `shade` lights by (the inside is filled first, so a
+    one-block shell reads as a body). Falls back to "from the front" when unreadable."""
+    solid = _solid(np.pad(occ, PAD))
+    p = np.rint(np.asarray(point, dtype=np.float64)).astype(np.int64)
+    p = np.clip(p, 0, np.asarray(occ.shape) - 1) + PAD
+    r = 12  # only blur a box around the point
+    lo = np.maximum(p - r, 0)
+    hi = np.minimum(p + r + 1, solid.shape)
+    box = solid[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].astype(np.float32)
+    blur = ndimage.gaussian_filter(box, BLUR_SIGMA, mode="nearest")
+    q = (p - lo)[None, :]
+    steps = np.eye(3, dtype=np.int64)
+    grad = np.array([float(_sample(blur, q + e)[0] - _sample(blur, q - e)[0]) for e in steps])
+    length = float(np.linalg.norm(grad))
+    out: F32 = (np.array([0.0, 0.0, 1.0]) if length < 1e-6 else -grad / length).astype(np.float32)
     return out
 
 

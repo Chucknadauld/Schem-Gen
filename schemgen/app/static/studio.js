@@ -1,19 +1,22 @@
 // The model studio: a 3D model → blocks, tweaked live. The shared parts (top bar, 3D view,
 // undo, save, export, materials) are in shell.js; this file is the Shape, Colour and Blocks tabs.
+import * as THREE from 'three';
 import { createStudio } from './shell.js';
 import { createPoseTab } from './pose.js';
 import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
   uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText } from './ui.js';
 
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const LIGHT_PRESETS = [['Front left', -35, 35], ['Front', 0, 25], ['Front right', 35, 35], ['Side', -80, 20], ['Above', 0, 75], ['Rim light', 180, 25]];
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, scanBox = null, scanBtn = null, scanMsg = null;
-let toneNote = null, lastTone = false;
+let toneNote = null, lastTone = false, autoNote = null, pad = null, sun = null, tab = null, picking = false;
 let fullH = 0, cutNote = null;
 const cutFields = [];   // the two cut sliders: their range follows the model's height
 let uploading = null, msgKey = null, msgNode = null, scanKey = '', shownAnyway = null;
 
-let studio = null, pose = null;
+let studio = null, pose = null, installedPicker = false;
 await createStudio({
   init: s => { studio = s; },
   kind: 'model',
@@ -37,9 +40,9 @@ await createStudio({
     if (patch.unlink === true && s.state.dims && !(s.S.size_xyz || []).every(v => v >= 3)) return { ...patch, size_xyz: s.state.dims.map(Math.round) };
     return patch;
   },
-  onAdopt: S => { readPalette(S); if (pose) pose.onSettings(S); },
-  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); drawToneNote(); drawCut(); },
-  onTab: id => { if (pose) pose.onTab(id); },
+  onAdopt: S => { readPalette(S); if (pose) pose.onSettings(S); drawLight(); },
+  onChange: (patch, s) => { if (pose) pose.onSettings(s.S); drawToneNote(); drawCut(); drawLight(); },
+  onTab: id => { tab = id; if (pose) pose.onTab(id); if (id !== 'colour') setPicking(false); drawLight(); },
   onState,
   onFiles: files => openModelFiles(files),
   menuItems: () => [{ label: 'Open another model here…', ic: 'folder', run: async () => openModelFiles(await pickFiles()) }, '-'],
@@ -168,16 +171,21 @@ function buildColour(pane, s) {
       f.slider({ key: 'contrast', label: 'Contrast', min: 0.2, max: 2.5, step: 0.01 }),
       f.slider({ key: 'saturation', label: 'Saturation', min: 0, max: 2.5, step: 0.01, help: '0 is greyscale, 1 leaves the colours alone, higher makes them more vivid.' }),
       f.slider({ key: 'gamma', label: 'Gamma', min: 0.3, max: 3, step: 0.01, help: 'Lifts or darkens the mid-tones without clipping black and white.' }),
-      f.toggle({ key: 'auto_levels', label: 'Auto levels', help: 'Stretches the colours so the darkest becomes black and the lightest white. Good for washed-out models.' }),
+      f.slider({ key: 'auto_tone', label: 'Auto tone', min: 0, max: 100, step: 5, off: 0, view: v => Math.round(100 * v), model: v => v / 100, unit: '%',
+        help: 'Fixes dull, dark or flat-looking models by itself: lifts dim middle tones a little and spreads the shadows and highlights, without turning skin white or changing any colour’s hue. 0 = off, 100% = the full fix. Shows below what it did to this model.' }),
+      autoNote = h('div', { class: 'sub', hidden: true }),
+      f.toggle({ key: 'auto_levels', label: 'Old auto levels', visible: x => !!x.auto_levels,
+        help: 'The old plain stretch this project was made with. It can wash skin out to white or do nothing at all. Turn it off and use Auto tone instead.' }),
     ], { note: 'These change the model’s own colours before blocks are matched to them.' }),
     f.group('Light & shadows', () => [
       f.toggle({ key: 'light', label: 'Shine a light on it', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
-      f.slider({ key: 'light_azimuth', label: 'Light from', min: -180, max: 180, step: 5, unit: '°', enabled: x => !!x.light,
-        help: '0 = straight from the front (the side the Front view shows). Negative comes from the left, positive from the right, ±180 from behind.' }),
-      f.slider({ key: 'light_elevation', label: 'Light height', min: 0, max: 90, step: 5, unit: '°', enabled: x => !!x.light, help: '0 = level with the model, 90 = straight down from above.' }),
+      lightControls(s),
       f.slider({ key: 'light_strength', label: 'Shadow darkness', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'How dark the side facing away from the light gets. 1 = black.' }),
       f.slider({ key: 'light_occlusion', label: 'Darken creases', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'Darkens folds, armpits and gaps between parts (ambient occlusion).' }),
       f.toggle({ key: 'light_shadows', label: 'Cast shadows', enabled: x => !!x.light, help: 'Parts between the light and the surface throw a shadow on it (an arm on the body, hair on the neck).' }),
+      f.slider({ key: 'light_azimuth', label: 'Light from', min: -180, max: 180, step: 5, unit: '°', enabled: x => !!x.light,
+        help: 'The exact angle, if you want it. 0 = straight from the front (the side the Front view shows). Negative comes from the left, positive from the right, ±180 from behind.' }),
+      f.slider({ key: 'light_elevation', label: 'Light height', min: -45, max: 90, step: 5, unit: '°', enabled: x => !!x.light, help: '0 = level with the model, 90 = straight down from above, below 0 = from underneath.' }),
     ], { id: 'light', collapsed: false }),
     f.group('Simplify', () => [
       f.slider({ key: 'quantise', label: 'Colour steps', min: 0, max: 64, step: 1, off: 0,
@@ -190,6 +198,117 @@ function buildColour(pane, s) {
         help: 'Reduces the model to this many colours before matching (k-means). Fewer colours usually means fewer block types. 0 = no limit.' }),
     ]));
 }
+
+// ---- the light: a ball to drag, a spot to click, the camera, presets; a sun in the 3D view --------
+function lightDir(az, el) { return [Math.sin(rad(az)) * Math.cos(rad(el)), Math.sin(rad(el)), Math.cos(rad(az)) * Math.cos(rad(el))]; }
+function setLight(az, el) {
+  az = ((az + 180) % 360 + 360) % 360 - 180; el = clamp(el, -45, 90);
+  studio.change({ light: true, light_azimuth: Math.round(az), light_elevation: Math.round(el) }); studio.form.sync(); drawLight();
+}
+function lightControls(s) {
+  const SIZE = 112, R = SIZE / 2 - 5;
+  const canvas = h('canvas', { width: SIZE * 2, height: SIZE * 2, class: 'lightpad', tip: 'Drag the sun: the bright side of the ball is the side of the model that gets the light. Seen from the front.' });
+  Object.assign(canvas.style, { width: SIZE + 'px', height: SIZE + 'px', cursor: 'crosshair', touchAction: 'none', borderRadius: '8px', flex: 'none' });
+  const g = canvas.getContext('2d');
+  let drag = null;   // [az, el] while dragging: only the ball redraws until the button is let go
+  const behindBtn = h('button', { type: 'button', class: 'btn sm', tip: 'Put the light behind the model (a rim light) or back in front',
+    onclick: () => { const S = studio.S; setLight(180 - S.light_azimuth, S.light_elevation); } }, 'Behind');
+  const pickBtn = button('Click the model', { cls: 'sm', ic: 'target', tip: 'Then click the spot on the model that should get the most light. Esc cancels.', onclick: () => setPicking(!picking) });
+  const camBtn = button('From the camera', { cls: 'sm', ic: 'eye', tip: 'Turn the view to where the lamp should be, then click: the light comes from where you are looking from.', onclick: () => {
+    const v = studio.view; if (!v || !v.camera) return;
+    const d = v.camera.position.clone().sub(v.controls.target).normalize();
+    setLight(deg(Math.atan2(d.x, d.z)), deg(Math.asin(clamp(d.y, -1, 1))));
+  } });
+  const presets = h('div', { class: 'row wrap', style: { gap: '4px', marginTop: '6px' } },
+    LIGHT_PRESETS.map(([label, az, el]) => h('button', { type: 'button', class: 'btn sm', onclick: () => setLight(az, el) }, label)));
+  function draw() {
+    const S = studio.S; if (!S) return;
+    const on = !!S.light, [az, el] = drag || [+S.light_azimuth, +S.light_elevation], L = lightDir(az, el), k = clamp(+S.light_strength || 0.4, 0.15, 1);
+    const W = SIZE * 2, c = W / 2, r = R * 2, img = g.createImageData(W, W), d = img.data;
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const nx = (x - c) / r, ny = (c - y) / r, q = nx * nx + ny * ny, i = 4 * (y * W + x);
+      if (q > 1) { d[i + 3] = 0; continue; }
+      const nz = Math.sqrt(1 - q), lam = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+      const v = on ? (1 - k) + k * lam : 0.55;
+      d[i] = 222 * v; d[i + 1] = 196 * v; d[i + 2] = 170 * v; d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    if (!on) return;
+    const front = L[2] >= 0, sx = c + L[0] * r, sy = c - L[1] * r;
+    g.beginPath(); g.arc(sx, sy, 11, 0, 2 * Math.PI); g.lineWidth = 4;
+    if (front) { g.fillStyle = '#ffd23f'; g.fill(); g.strokeStyle = '#7a5a00'; g.stroke(); }
+    else { g.setLineDash([6, 5]); g.strokeStyle = '#ffd23f'; g.stroke(); g.setLineDash([]); }
+    behindBtn.classList.toggle('on', !front);
+    behindBtn.textContent = front ? 'Behind' : 'Behind ✓';
+  }
+  function at(e) {
+    const b = canvas.getBoundingClientRect(), S = studio.S;
+    let nx = (e.clientX - b.left - SIZE / 2) / R, ny = (SIZE / 2 - (e.clientY - b.top)) / R;
+    const q = Math.hypot(nx, ny); if (q > 1) { nx /= q; ny /= q; }
+    const behind = Math.abs(+S.light_azimuth) > 90;
+    const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) * (behind ? -1 : 1);
+    return [deg(Math.atan2(nx, nz)), deg(Math.asin(clamp(ny, -1, 1)))];
+  }
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = at(e); draw(); drawSun(drag); });
+  canvas.addEventListener('pointermove', e => { if (drag) { drag = at(e); draw(); drawSun(drag); } });
+  const done = () => { if (!drag) return; const [az, el] = drag; drag = null; setLight(az, el); };
+  canvas.addEventListener('pointerup', done); canvas.addEventListener('pointercancel', done);
+  pad = { draw };
+  const wrap = h('div', { style: { margin: '4px 0 10px' } },
+    h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } }, canvas,
+      h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '6px', flex: '1 1 auto', minWidth: 0 } },
+        pickBtn, camBtn, behindBtn)),
+    h('p', { class: 'note tight', style: { margin: '6px 0 0' } }, 'Drag the sun on the ball, click the spot on the model you want lit, or turn the view to where the lamp should be and use “From the camera”.'),
+    presets);
+  return wrap;
+}
+function setPicking(on) {
+  picking = !!on && !!(studio && studio.view && studio.view.built);
+  const el = studio && studio.view && studio.view.renderer && studio.view.renderer.domElement;
+  if (el) el.style.cursor = picking ? 'crosshair' : '';
+  if (picking) toast('Click the spot on the model that should get the most light (Esc cancels).');
+}
+function installPicker() {
+  const v = studio.view, el = v && v.renderer && v.renderer.domElement; if (!el) return;
+  let down = null;
+  el.addEventListener('pointerdown', e => { down = picking ? [e.clientX, e.clientY] : null; });
+  el.addEventListener('pointerup', async e => {
+    if (!picking || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5 || !v.built) return;
+    const b = el.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), v.camera);
+    const hit = ray.intersectObjects([v.built.opaque, v.built.blended], false)[0];
+    if (!hit || !hit.face) { toast('That missed the model. Click on the model itself.'); return; }
+    const p = hit.point.clone().addScaledVector(hit.face.normal, -0.5);
+    try {
+      const r = await api('api/light/at', { block: [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)] });
+      setPicking(false); setLight(r.azimuth, r.elevation);
+      toast('Light placed. Drag the sun on the ball to fine-tune it.', { kind: 'ok' });
+    } catch (err) { fail(err); }
+  });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && picking) setPicking(false); });
+}
+function drawSun(over) {
+  const v = studio && studio.view, S = studio && studio.S; if (!v || !v.scene || !S) return;
+  const show = tab === 'colour' && !!S.light && !v.overlay && !v.empty;
+  if (!sun) {
+    sun = new THREE.Group();
+    sun.add(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd23f })));
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
+      new THREE.LineDashedMaterial({ color: 0xffd23f, dashSize: 2, gapSize: 2 }));
+    sun.add(line); sun.line = line; v.scene.add(sun);
+  }
+  sun.visible = show;
+  if (show) {
+    const [az, el] = over || [+S.light_azimuth, +S.light_elevation], L = lightDir(az, el), [dx, dy, dz] = v.dims;
+    const c = new THREE.Vector3(dx / 2, dy / 2, dz / 2), dist = 0.5 * Math.hypot(dx, dy, dz) + 0.18 * Math.max(dx, dy, dz) + 6;
+    sun.position.copy(c).addScaledVector(new THREE.Vector3(...L), dist);
+    sun.children[0].scale.setScalar(Math.max(2, Math.max(dx, dy, dz) / 40));
+    sun.line.geometry.setFromPoints([new THREE.Vector3(), new THREE.Vector3(...L).multiplyScalar(-(dist - 0.5 * Math.min(dx, dz)))]);
+    sun.line.computeLineDistances();
+  }
+  v.dirty = true;
+}
+function drawLight() { if (pad) pad.draw(); drawSun(); }
 
 // ---- Blocks -----------------------------------------------------------------------------------
 function readPalette(S) {   // settings → the editor's working copy
@@ -344,6 +463,9 @@ function drawToneNote(tone) {
 }
 function onState(st) {
   drawToneNote(!!st.tone);
+  if (!installedPicker && studio.view && studio.view.renderer) { installedPicker = true; installPicker(); }
+  if (autoNote) { const t = studio.S && +studio.S.auto_tone > 0 && st.notes && st.notes.auto_tone; autoNote.hidden = !t; autoNote.textContent = t || ''; }
+  drawLight();
   drawCut(st);
   if (pose) pose.onSettings(studio.S);   // a new model, or the server caught up
   if (dimsNote) dimsNote.textContent = st.dims ? `Comes out ${st.dims[0]} wide × ${st.dims[1]} tall × ${st.dims[2]} long` : '';

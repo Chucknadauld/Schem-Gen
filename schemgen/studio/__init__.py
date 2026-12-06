@@ -55,7 +55,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "contrast": 1.0,
     "saturation": 1.0,
     "gamma": 1.0,
-    "auto_levels": False,
+    "auto_tone": 0.0,  # 0 = off, up to 1 = the full correction (voxel modifier `auto_tone`)
+    "auto_levels": False,  # the older plain stretch, kept so old projects reopen as they were
     "light": False,  # shine a lamp on the model (voxel modifier `light`)
     "light_azimuth": -35.0,
     "light_elevation": 35.0,
@@ -121,7 +122,9 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             continue
         if bname == "merge_rare":
             s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
-    s.update(quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_levels=False, light=False)
+    s.update(
+        quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_tone=0.0, auto_levels=False, light=False
+    )
     for mod in cfg.voxel_modifiers:
         try:
             name, params = normalise_modifier(mod)
@@ -136,6 +139,8 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             for k in ("brightness", "contrast", "saturation", "gamma"):
                 if k in params:
                     s[k] = float(params[k])
+        elif name == "auto_tone":
+            s["auto_tone"] = float(params.get("strength", 1.0))
         elif name == "auto_levels":
             s["auto_levels"] = True
         elif name == "light":
@@ -232,6 +237,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
                 }
             }
         )
+    if float(s.get("auto_tone", 0)) > 0:
+        mods.append({"auto_tone": {"strength": float(s["auto_tone"])}})
     if s.get("auto_levels"):
         mods.append({"auto_levels": {}})
     adj = {
@@ -471,6 +478,7 @@ class StudioSession:
         self.error: str | None = None
         self.version = 0
         self.blocks: BlockGrid | None = None
+        self.notes: dict[str, str] = {}
         self.report: Report | None = None
         self.payload: dict[str, Any] | None = None
         self.timings: dict[str, float] = {}
@@ -714,6 +722,7 @@ class StudioSession:
 
     def _compute(self, s: dict[str, Any]) -> None:
         from ..assign import match_mode
+        from ..modifiers import ModifierContext
         from ..pipeline import assign_settings, stage_assign, stage_block_modifiers, stage_voxel_modifiers
         from ..userconfig import palette_search_dirs
 
@@ -722,7 +731,9 @@ class StudioSession:
         self.full_height = int(grid.dims[1])
         self.message = "matching"
         t0 = time.perf_counter()
-        grid = stage_voxel_modifiers(grid, cfg)
+        ctx = ModifierContext(seed=cfg.seed, base_dir=Path(cfg.base_dir or "."))
+        grid = stage_voxel_modifiers(grid, cfg, ctx)
+        self.notes = dict(ctx.info)
         palette = resolve_palette(cfg.assign.palette, self.atlas, search_dirs=palette_search_dirs(cfg))
         bg = stage_assign(grid, cfg, self.atlas, palette)
         bg = stage_block_modifiers(bg, cfg, self.atlas, palette)
@@ -836,6 +847,19 @@ class StudioSession:
         """Working, or about to: a change that is queued counts, so the page never sees a gap."""
         return self.busy or self.pending is not None or self._open_request is not None
 
+    def light_at(self, block: list[float]) -> dict[str, float]:
+        """Light direction that hits the block at `block` (the 3D view's block coordinates) head on:
+        the smoothed surface direction there, as the `light` step's azimuth and elevation."""
+        from ..modifiers.voxel.light import surface_normal
+
+        bg = self.blocks
+        if bg is None:
+            raise ValueError("nothing is built yet")
+        n = surface_normal(bg.blocks > 0, np.asarray(block, dtype=np.float64))
+        azimuth = float(np.degrees(np.arctan2(n[0], n[2])))
+        elevation = float(np.degrees(np.arcsin(np.clip(n[1], -1.0, 1.0))))
+        return {"azimuth": round(azimuth), "elevation": round(max(-45.0, elevation))}
+
     def state(self, known_version: int | None = None) -> dict[str, Any]:
         """What the page polls. The heavy parts (settings, starting values, the materials list)
         are left out when the page already has this `version`."""
@@ -855,6 +879,7 @@ class StudioSession:
             "total": self.report.total_blocks if self.report else 0,
             "types": self.report.unique_blocks if self.report else 0,
             "tone": self.tone,
+            "notes": self.notes,
             "warnings": self.warnings,
             "exports": self.exports,
             "scan": self.scan,
