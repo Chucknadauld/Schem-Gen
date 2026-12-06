@@ -27,6 +27,7 @@ from ..atlas import load_atlas
 from ..blockgrid import BlockGrid
 from ..config import Config
 from ..constants import namespace_block
+from ..importers import archive as _archive
 from ..importers import load_mesh
 from ..mesh import Mesh
 from ..palette import Palette, list_presets, resolve_palette
@@ -1015,7 +1016,8 @@ def export_summary(
 
 
 # -- dropped models ----------------------------------------------------------------------------------------
-MODEL_EXTS = (".glb", ".gltf", ".vrm", ".obj", ".stl", ".vox", ".png", ".jpg", ".jpeg")
+MODEL_EXTS = _archive.MODEL_EXTS
+SHAPE_EXTS = _archive.SHAPE_EXTS
 
 
 def uploads_dir() -> Path:
@@ -1053,31 +1055,17 @@ def store_upload(token: str, name: str, stream: Any, length: int) -> Path:
     return dest
 
 
-def _unzip_all(src: Path) -> None:
-    """Unpack every .zip in an upload folder in place (each into a folder named after it)."""
-    import shutil
-    import zipfile
-
-    for z in list(src.rglob("*.zip")):
-        with zipfile.ZipFile(z) as zf:
-            for info in zf.infolist():
-                if info.is_dir() or info.filename.startswith("__MACOSX/"):
-                    continue
-                out = z.parent / z.stem / _safe_rel(info.filename)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as fin, out.open("wb") as fout:
-                    shutil.copyfileobj(fin, fout)
-        z.unlink()
-
-
-SHAPE_EXTS = (".glb", ".gltf", ".vrm", ".obj", ".stl", ".vox")
+def _unzip_all(src: Path) -> list[str]:
+    """Unpack every archive in an upload folder in place (each into a folder named after it,
+    archives inside those too). Returns what could not be opened."""
+    return _archive.unpack_archives(src)
 
 
 def upload_completes(token: str, model: Path | None, missing: list[str]) -> bool:
-    """True when a drop holds no 3-D model of its own and `model` is an OBJ waiting for files
-    (its .mtl, its textures): then the drop belongs to that model, not a new one."""
+    """True when a drop holds no 3-D model of its own and `model` is waiting for files
+    (an OBJ's .mtl, textures a model names): then the drop belongs to that model, not a new one."""
     src = _upload_folder(token)
-    if model is None or model.suffix.lower() != ".obj" or not missing or not src.is_dir():
+    if model is None or not missing or not src.is_dir():
         return False
     _unzip_all(src)
     return not any(p.is_file() and p.suffix.lower() in SHAPE_EXTS for p in src.rglob("*"))
@@ -1104,6 +1092,89 @@ def add_to_model(token: str, model: Path, missing: list[str]) -> list[str]:
     return added
 
 
+def _holds_model(p: Path) -> bool:
+    """Whether a dropped folder or archive has a model of its own (a folder of textures does not).
+    Archives other than zips can't be looked into cheaply, so they count."""
+    if p.is_dir():
+        return any(
+            f.is_file() and (f.suffix.lower() in SHAPE_EXTS or _archive.is_archive(f)) for f in p.rglob("*")
+        )
+    if _archive.archive_suffix(p) not in _archive.ZIP_SUFFIXES or p.suffix.lower() == ".zae":
+        return True
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(p) as zf:
+            names = [n.lower() for n in zf.namelist()]
+    except (zipfile.BadZipFile, OSError):
+        return True  # let opening it report the problem
+    return any(n.endswith(SHAPE_EXTS) or _archive.is_archive(Path(n)) for n in names)
+
+
+def _sort_drop(folder: Path) -> tuple[list[list[Path]], list[Path]]:
+    """What sits directly in `folder`: (models, side files). A model is a folder or archive that
+    holds one, or the loose model files sharing a name (`a.fbx` + `a.obj` are one model)."""
+    visible = (p for p in folder.iterdir() if not p.name.startswith("."))
+    entries = sorted(visible, key=lambda p: p.name.lower())
+    packs = [p for p in entries if (p.is_dir() or _archive.is_archive(p)) and _holds_model(p)]
+    by_stem: dict[str, list[Path]] = {}
+    for p in entries:
+        if p.is_file() and p not in packs and p.suffix.lower() in SHAPE_EXTS:
+            by_stem.setdefault(p.stem.lower(), []).append(p)
+    shapes = list(by_stem.values())
+    loose = [p for group in shapes for p in group]
+    side = [p for p in entries if p not in packs and p not in loose]
+    return [[p] for p in packs] + shapes, side
+
+
+def split_upload(token: str) -> list[tuple[str, str]]:
+    """A drop of several models → one upload per model, as (token, name). Several models are:
+    model files picked together, several zips or model folders, or one dropped folder of models
+    (folders holding just one folder are looked through). A folder that is one model's pack (its
+    source/ and textures/, or a figure with its stand and supports) stays one model. Loose side
+    files (an .mtl, textures, a .gltf's .bin, a folder of textures) go with every model beside
+    them; a drop of only pictures opens each picture. One model comes back as [(token, name)]."""
+    import shutil
+
+    src = _upload_folder(token)
+    if not src.is_dir():
+        raise FileNotFoundError("nothing was uploaded")
+    groups, side = _sort_drop(src)
+    if not groups:  # only pictures (and odds and ends): each picture is a pixel-art model
+        groups = [[p] for p in side if p.is_file() and p.suffix.lower() in _archive.IMAGE_EXTS]
+        side = []
+    level = groups
+    for _ in range(4):  # one dropped folder: is it a folder of models?
+        if len(level) != 1 or len(level[0]) != 1 or not level[0][0].is_dir():
+            break
+        inner, inner_side = _sort_drop(level[0][0])
+        packs = [g for g in inner if g[0].is_dir() or _archive.is_archive(g[0])]
+        if len(packs) >= 2 or (packs and len(inner) > len(packs)):
+            groups, side = inner, inner_side
+            break
+        if len(inner) != 1 or not packs:  # loose files only: the pieces of one model
+            break
+        level = inner
+    if len(groups) <= 1:
+        return [(token, groups[0][0].name if groups else "")]
+    parts: list[tuple[str, str]] = []
+    for i, members in enumerate(groups, 1):
+        part = f"{token[:56]}-{i}"
+        dest = _upload_folder(part)
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(parents=True)
+        for p in members:
+            shutil.move(str(p), str(dest / p.name))
+        for extra in side:
+            if extra.is_dir():
+                shutil.copytree(extra, dest / extra.name)
+            else:
+                shutil.copyfile(extra, dest / extra.name)
+        parts.append((part, members[0].name))
+    shutil.rmtree(src, ignore_errors=True)
+    return parts
+
+
 def finish_upload(token: str) -> Path:
     """Unpack zips, move the upload to `models/<name>/` and return the model file to open
     (3-D formats first; an image only when nothing else was dropped)."""
@@ -1112,16 +1183,12 @@ def finish_upload(token: str) -> Path:
     src = _upload_folder(token)
     if not src.is_dir():
         raise FileNotFoundError("nothing was uploaded")
-    _unzip_all(src)
-    files = sorted((p for p in src.rglob("*") if p.is_file()), key=lambda p: (len(p.parts), str(p)))
-    models = [p for p in files if p.suffix.lower() in MODEL_EXTS]
-    main = next((p for p in models if p.suffix.lower() not in (".png", ".jpg", ".jpeg")), None)
-    if main is None:
-        main = next((p for p in models if p.parent == src), None) or (models[0] if models else None)
-    if main is None:
+    problems = _unzip_all(src)
+    try:
+        main = _archive.pick_model(src, problems)
+    except ValueError:
         shutil.rmtree(src, ignore_errors=True)
-        found = ", ".join(sorted({p.suffix for p in files})) or "no files"
-        raise ValueError(f"no model in what was dropped ({found})")
+        raise
     name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in main.stem).strip() or "model"
     dest = uploads_dir() / name
     n = 2

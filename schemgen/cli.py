@@ -1212,7 +1212,9 @@ def build_parser() -> argparse.ArgumentParser:
         sub,
         "convert",
         "model → schematic, 3D viewer, previews and materials list in one go",
-        "Turn a model (.obj .stl .glb .gltf .vox, or a .png/.jpg as pixel art) into a schematic. "
+        "Turn a model (.glb .gltf .vrm .fbx .obj .dae .3mf .amf .stl .ply .off .3ds .pmx .pmd .vox, "
+        ".blend .usd .abc through Blender when it is installed, a .zip holding one, "
+        "or a picture as pixel art) into a schematic. "
         "Everything a run writes goes into one folder, out/NAME/.",
     )
     p.add_argument("input", nargs="?", help="the model file")

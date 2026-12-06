@@ -12,9 +12,9 @@ for large builds (hundreds of blocks per axis, millions of voxels). Targets Mine
 
 - **The app**, in your browser: drop a model in and tweak it live in 3D (size, colours, which
   blocks), put it in a **pose**, or design text and picture walls; save projects, export in any format.
-- **Poses**: bend a figure before it becomes blocks. 43 ready-made poses (kneeling, sitting,
-  running, laying down…), or drag the joints yourself. Works on rigged models and, after you
-  place a few joints, on plain ones.
+- **Poses**: bend a figure before it becomes blocks. 56 ready-made poses (kneeling, sitting,
+  running, dancing, runway struts, leaps…), or drag the joints yourself. Works on rigged models
+  and, after you place a few joints, on plain ones.
 - **`schemgen convert`**: model → schematic, 3D viewer, previews and a materials list in one command.
 - **`schemgen art`**: flat text and picture builds (walls, floors, ceilings) in any of 106 bundled fonts.
 - **Palettes**: build only from the blocks you have; presets, globs, your chest stock, or a
@@ -65,7 +65,20 @@ folder (everything it downloaded is inside it) and, if you like, `Documents/Sche
 
 ## Where to get models
 
-Schem Gen opens `.glb`, `.gltf`, `.vrm`, `.obj`, `.stl`, `.vox` and pictures. Good places to look:
+Schem Gen opens `.glb`, `.gltf`, `.vrm`, `.fbx`, `.obj`, `.dae` (Collada, also zipped `.zae`),
+`.3mf` (with its print colours), `.amf`, `.stl` (also coloured STL), `.ply` and `.off` (scans),
+`.3ds`, `.pmx` / `.pmd` (MikuMikuDance), `.vox` (MagicaVoxel) and pictures (`.png`, `.jpg`,
+`.bmp`, `.gif`, `.webp`, `.tga`, `.tif`), also inside a `.zip` (or `.rar` / `.7z`, even one inside
+the zip, as Sketchfab downloads often are). Blender files (`.blend`, from any Blender 2.8 to
+5.x) open with or without Blender. When [Blender](https://www.blender.org) is installed and is at
+least as new as the file, Schem Gen runs it in the background (with the file's own scripts turned
+off) to convert the file, with every modifier applied. Otherwise Schem Gen reads the file itself:
+the visible meshes, shape keys, the pose (Armature modifier), Mirror modifiers, and the colour or
+texture (packed or beside the file) each material shows, followed through node groups. Other
+modifiers are skipped and listed in a note. USD (`.usd`, `.usdz`) and Alembic (`.abc`) need
+Blender. Set `SCHEMGEN_BLENDER` to the Blender program if it isn't found by itself. Not readable: Max / Maya /
+Cinema 4D / SketchUp project files and CAD (STEP) files: export those as `.glb`, `.fbx` or `.obj`.
+Good places to look:
 [Sketchfab](https://sketchfab.com) (tick *Downloadable*; add *Rigged* if you want to pose it),
 [Mixamo](https://www.mixamo.com) and [VRoid Hub](https://hub.vroid.com) for rigged characters,
 [Thingiverse](https://www.thingiverse.com) and [Printables](https://www.printables.com) for
@@ -163,8 +176,11 @@ open it in the studio), `png/iso.png`/`top.png`/…, `slices/`, `report.json` an
 files; without `-o` the folder is named after the model. `render`, `report` and `view` on an
 existing schematic write next to it in the same way.
 
-Inputs: `.obj` (+`.mtl`, `map_Kd`), `.stl` (binary/ASCII), `.glb`/`.gltf`/`.vrm`, `.png`/`.jpg`
-(pixel-art plane, `--image-axis vertical|flat`). Outputs by extension: `.litematic`
+Inputs: `.obj` (+`.mtl`, `map_Kd`), `.fbx` (binary), `.glb`/`.gltf`/`.vrm`, `.dae`/`.zae`,
+`.3mf` (materials, colour groups, textures and Bambu/Orca/PrusaSlicer filament paint), `.amf`,
+`.stl` (binary/ASCII, VisCAM/Magics colours), `.ply`/`.off`, `.3ds`, `.pmx`/`.pmd`, `.vox`,
+`.blend` (built-in reader, or an installed Blender when it is new enough), `.usd`/`.usdz`/`.abc` (through an installed Blender),
+pictures (pixel-art plane, `--image-axis vertical|flat`), or an archive holding one. Outputs by extension: `.litematic`
 (Litematica/FAWE), `.schem` (Sponge v2, `--schem-version 3`), `.json` (indexed or
 `--json-variant uncompressed`), `.npz` (schemgen block grid). `--no-gzip` writes plain NBT
 (Meteor Client), `--region-max 256` splits a huge `.litematic` into regions,

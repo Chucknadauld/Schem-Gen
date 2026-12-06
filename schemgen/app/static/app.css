@@ -389,6 +389,7 @@ pre.code { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px sol
 .proj .tag { position: absolute; left: 8px; top: 8px; background: rgba(16, 18, 20, 0.85); }
 .openrow { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
 .openrow:last-child { border-bottom: 0; }
+.openlist { border: 1px solid var(--line); border-radius: 8px; margin-top: 10px; }
 .emptybox { padding: 26px; text-align: center; color: var(--muted); border: 1px dashed var(--line2); border-radius: 12px; }
 .foot { margin-top: 36px; color: var(--faint); font-size: 12px; display: flex; gap: 6px 18px; flex-wrap: wrap; }
 

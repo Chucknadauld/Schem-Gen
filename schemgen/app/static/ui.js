@@ -665,8 +665,8 @@ export async function filesFromDrop(dt) {
   if (entries.length) { for (const e of entries) await walk(e, ''); } else for (const f of dt.files) out.push([f.name, f]);
   return out;
 }
-/** Send files to `${base}upload`, then `${base}upload/done` → its JSON. onProgress(text). */
-export async function uploadFiles(files, base, onProgress = () => {}) {
+/** Send files to `${base}upload` → the upload's token. onProgress(text). */
+async function sendFiles(files, base, onProgress) {
   const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const total = files.reduce((n, [, f]) => n + f.size, 0) || 1; let sent = 0;
   for (const [name, f] of files) {
@@ -674,8 +674,52 @@ export async function uploadFiles(files, base, onProgress = () => {}) {
     await api(`${base}upload?token=${token}&name=${encodeURIComponent(name)}`, f);
     sent += f.size;
   }
+  return token;
+}
+/** Send files to `${base}upload`, then `${base}upload/done` → its JSON (a studio's answer has
+ * `parts` when the drop held several models: pass them to openParts). onProgress(text). */
+export async function uploadFiles(files, base, onProgress = () => {}) {
+  const token = await sendFiles(files, base, onProgress);
   onProgress('Opening…');
   return api(`${base}upload/done`, { token });
+}
+/** A drop on the home screen: one model → {url} to open here; several → each opens in a new tab
+ * (see openParts) → {opened, failed}. */
+export async function uploadModels(files, onProgress = () => {}) {
+  const token = await sendFiles(files, '/api/', onProgress);
+  const { parts } = await api('/api/upload/split', { token });
+  if (parts.length === 1) { onProgress('Opening…'); return api('/api/upload/done', { token: parts[0].token }); }
+  return openParts(parts, onProgress);
+}
+/** Open each part of a split drop in a studio of its own, then in a new tab. Browsers only let a
+ * page open tabs by itself when pop-ups are allowed for it; otherwise the models are listed with a
+ * link each. → {opened: [{name, url}], failed: [{name, error}]} */
+export async function openParts(parts, onProgress = () => {}) {
+  const opened = [], failed = [];
+  for (const [i, p] of parts.entries()) {
+    onProgress(`Opening ${i + 1} of ${parts.length}: ${p.name}…`);
+    try { opened.push({ name: p.name, url: (await api('/api/upload/done', { token: p.token })).url }); }
+    catch (e) { failed.push({ name: p.name, error: String((e && e.message) || e) }); }
+  }
+  onProgress('');
+  const blocked = opened.filter(o => !window.open(o.url, '_blank'));
+  const inTabs = opened.length - blocked.length;
+  if (inTabs) toast(`Opened ${inTabs} model${inTabs === 1 ? '' : 's'} in new tabs.`, { kind: 'ok' });
+  if (blocked.length || failed.length) {
+    const rows = h('div', { class: 'openlist' });
+    for (const o of blocked) {
+      const link = h('a', { class: 'btn sm primary', href: o.url, target: '_blank', onclick: () => { link.textContent = 'Opened'; link.classList.remove('primary'); } }, 'Open');
+      rows.append(h('div', { class: 'openrow' }, icon('cube'), h('b', { class: 'grow ellip' }, o.name), link));
+    }
+    for (const f of failed) rows.append(h('div', { class: 'openrow' }, icon('warn'), h('div', { class: 'grow', style: { minWidth: 0 } },
+      h('b', { class: 'ellip', style: { display: 'block' } }, f.name), h('small', { class: 'muted' }, f.error))));
+    modal({ title: blocked.length ? `${opened.length} model${opened.length === 1 ? ' is' : 's are'} ready` : 'Some models could not be opened',
+      body: [blocked.length ? h('p', { class: 'note' }, inTabs
+        ? 'Your browser stopped the rest opening in tabs by themselves. Open each one here.'
+        : 'Your browser stopped them opening in tabs by themselves. Open each one here, or allow pop-ups for this page (the icon at the right of the address bar) and next time they open by themselves.') : null, rows],
+      actions: [{ label: 'Done', kind: blocked.length ? '' : 'primary' }] });
+  }
+  return { opened, failed };
 }
 /** Whole-page drop target: shows a veil while files hover, calls onFiles([[path, File]]). */
 export function pageDrop(veil, onFiles) {

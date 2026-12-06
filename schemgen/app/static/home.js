@@ -1,15 +1,15 @@
 // The home screen: start from a 3D model or a text/picture design, reopen saved projects,
 // get back to studios that are still open.
-import { h, clear, fmtInt, icon, button, api, toast, fail, ask, askText, menu, pageDrop, pickFiles, uploadFiles, store } from './ui.js';
+import { h, clear, fmtInt, icon, button, api, toast, fail, ask, askText, menu, pageDrop, pickFiles, uploadModels, store } from './ui.js';
 
 let home = null, filter = store.get('homeFilter', 'all'), query = '', busyNote = null;
 const openBox = h('div'), projBox = h('div'), foot = h('div', { class: 'foot' });
-const veil = h('div', { class: 'dropveil' }, 'Drop to open this model');
+const veil = h('div', { class: 'dropveil' }, 'Drop to open (several models open in their own tabs)');
 
 const drop = h('button', { class: 'card start drop', type: 'button', onclick: async () => openModel(await pickFiles()) },
   h('h2', null, icon('cube'), 'Turn a 3D model into blocks'),
-  h('p', null, 'Drop a model anywhere on this page, or click to choose one. You get a live 3D preview to size, recolour and pick blocks for, then a schematic.'),
-  h('div', { class: 'cta' }, h('span', { class: 'btn primary lg' }, 'Choose a model…'), h('span', { class: 'faint' }, '.glb · .gltf · .vrm · .obj · .stl · .vox · .png · folder or .zip')));
+  h('p', null, 'Drop a model anywhere on this page, or click to choose one (pick or drop several and each opens in its own tab). You get a live 3D preview to size, recolour and pick blocks for, then a schematic.'),
+  h('div', { class: 'cta' }, h('span', { class: 'btn primary lg' }, 'Choose a model…'), h('span', { class: 'faint' }, '.glb · .gltf · .vrm · .fbx · .obj · .dae · .3mf · .stl · .ply · .3ds · .pmx · .vox · .blend · pictures · folder or .zip')));
 const art = h('button', { class: 'card start', type: 'button', onclick: () => go(api('/api/new', { kind: 'art' })) },
   h('h2', null, icon('text'), 'Text or a picture on a wall'),
   h('p', null, 'Words in any of the bundled fonts, or a picture, as a flat wall, floor or ceiling piece.'),
@@ -44,8 +44,10 @@ async function go(promise) {
 async function openModel(files) {
   if (!files || !files.length) return;
   const label = drop.querySelector('p'), before = label.textContent;
-  try { const r = await uploadFiles(files, '/api/', text => { label.textContent = text; }); location.href = r.url; }
-  catch (e) { label.textContent = before; fail(e); }
+  try {
+    const r = await uploadModels(files, text => { label.textContent = text || before; });
+    if (r.url) location.href = r.url; else { label.textContent = before; refresh(); }   // several: each in its own tab
+  } catch (e) { label.textContent = before; fail(e); }
 }
 pageDrop(veil, openModel);
 

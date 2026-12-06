@@ -3,7 +3,7 @@
 import { createStudio } from './shell.js';
 import { createPoseTab } from './pose.js';
 import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
-  uploadFiles, pickFiles, numberBox, helpDot, copyText } from './ui.js';
+  uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText } from './ui.js';
 
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
@@ -17,7 +17,7 @@ let studio = null, pose = null;
 await createStudio({
   init: s => { studio = s; },
   kind: 'model',
-  dropLabel: 'Drop to open this model here',
+  dropLabel: 'Drop to open this model here (several open in new tabs)',
   snaps: [['iso', '3D', 'Three-quarter view'], ['front', 'Front', 'From the south (+Z), level'], ['back', 'Back', 'From the north (−Z)'],
     ['left', 'Left', 'From the west (−X)'], ['right', 'Right', 'From the east (+X)'], ['top', 'Top', 'Straight down, north up'], ['bottom', 'Bottom', 'Straight up from below']],
   tabs: [
@@ -65,7 +65,7 @@ function viewMessage(st) {
   if (!key) msgNode = null;
   else if (uploading) msgNode = h('div', null, h('div', { class: 'row', style: { justifyContent: 'center' } }, h('span', { class: 'spinner' }), h('h2', { style: { margin: 0 } }, uploading)));
   else if (key === 'empty') msgNode = h('div', null, h('h2', null, 'Drop a 3D model here'),
-    h('p', { class: 'muted' }, '.glb · .gltf · .vrm · .obj (with its .mtl and textures) · .stl · .vox · .png — or a folder or .zip of them'),
+    h('p', { class: 'muted' }, '.glb · .gltf · .vrm · .fbx · .obj (with its .mtl and textures) · .dae · .3mf · .amf · .stl · .ply · .off · .3ds · .pmx · .pmd · .vox · .blend · .usd (with Blender installed) · pictures — or a folder or .zip (.rar, .7z) of them'),
     h('p', { style: { marginTop: '14px' } }, button('Choose files…', { kind: 'primary', onclick: async () => openModelFiles(await pickFiles()) })));
   else if (key.startsWith('miss:')) {
     const names = st.missing.map(m => m.split('/').pop());
@@ -83,7 +83,8 @@ async function openModelFiles(files) {
   if (!files || !files.length) return;
   try {
     const r = await uploadFiles(files, 'api/', text => { uploading = text; studio.drawStatus(); });
-    if (r && r.added) toast(`Added ${r.added.join(', ')} to the model.`, { kind: 'ok' });
+    if (r && r.parts) await openParts(r.parts, text => { uploading = text || null; studio.drawStatus(); });   // several models: new tabs
+    else if (r && r.added) toast(`Added ${r.added.join(', ')} to the model.`, { kind: 'ok' });
     else toast('Model opened. Your colour and block settings were kept; rotation starts fresh.', { kind: 'ok' });
   } catch (e) { fail(e); }
   uploading = null; studio.drawStatus();

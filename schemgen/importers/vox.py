@@ -196,3 +196,52 @@ def write_vox(grid: VoxelGrid, path: str | Path) -> Path:
     p = Path(path)
     p.write_bytes(b"VOX " + struct.pack("<i", 150) + main)
     return p
+
+
+# the 6 faces of a unit cube at the origin: (neighbour step, 4 corners counter-clockwise from outside)
+_FACES = [
+    ((1, 0, 0), [(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)]),
+    ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]),
+    ((0, 1, 0), [(0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)]),
+    ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+    ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+    ((0, 0, -1), [(0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)]),
+]
+
+
+def load_vox_mesh(path: str | Path) -> Any:
+    """A `.vox` as a mesh of its voxels' outside faces, so it opens in the studio like any model
+    (and can be resized there). At its own size it voxelises back to the same voxels."""
+    from ..mesh import Mesh
+    from .trimesh_generic import colours_to_materials
+
+    grid = load_vox(path)
+    coords = grid.coords.astype(np.int64)
+    if not len(coords):
+        raise ValueError(f"{path}: no voxels")
+    lo = coords.min(axis=0) - 1
+    c = coords - lo
+    occupied = np.zeros(tuple(c.max(axis=0) + 2), dtype=bool)
+    occupied[c[:, 0], c[:, 1], c[:, 2]] = True
+    verts, cols = [], []
+    for step, corners in _FACES:
+        n = c + np.array(step)
+        open_ = ~occupied[n[:, 0], n[:, 1], n[:, 2]]
+        if not open_.any():
+            continue
+        base = coords[open_][:, None, :] + np.array(corners)[None]  # (k,4,3)
+        quad = base[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3, 3)
+        verts.append(quad.reshape(-1, 3))
+        col = grid.colours[open_]
+        cols.append(np.repeat(col, 2, axis=0))
+    v = np.concatenate(verts).astype(np.float32)
+    tri_col = np.concatenate(cols).astype(np.float32)
+    names, mats, tri_mat, uvs = colours_to_materials(np.repeat(tri_col[:, None, :], 3, axis=1))
+    return Mesh(
+        verts=v,
+        tris=np.arange(len(v), dtype=np.int32).reshape(-1, 3),
+        tri_material=tri_mat,
+        material_names=names,
+        materials=mats,
+        tri_uvs=uvs,
+    )

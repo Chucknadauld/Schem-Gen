@@ -341,3 +341,24 @@ def test_samples_and_quit_from_the_home_page():
         assert stopped.wait(5)
     finally:
         c.close()
+
+
+def test_several_models_dropped_at_once_each_get_a_studio(client, tmp_path):
+    raw = _obj(tmp_path).read_bytes()
+    for name in ("a.obj", "b.obj"):
+        assert client.post(f"/api/upload?token=many&name={name}", raw=raw) == {"ok": True}
+    parts = client.post("/api/upload/split", {"token": "many"})["parts"]
+    assert [p["name"] for p in parts] == ["a.obj", "b.obj"]
+    urls = [client.post("/api/upload/done", {"token": p["token"]})["url"] for p in parts]
+    assert urls == ["/m/1/", "/m/2/"]
+    assert sorted(s["title"] for s in client.json("/api/home")["studios"]) == ["a", "b"]
+
+    # dropped on a studio, several models open in studios of their own; this one keeps its model
+    for name in ("c.obj", "d.obj"):
+        client.post(f"/m/1/api/upload?token=more&name={name}", raw=raw)
+    answer = client.post("/m/1/api/upload/done", {"token": "more"})
+    assert [p["name"] for p in answer["parts"]] == ["c.obj", "d.obj"]
+    assert client.settle("1").model.name == "a.obj"
+    # a single model still comes back as one part
+    client.post("/api/upload?token=one&name=e.obj", raw=raw)
+    assert [p["name"] for p in client.post("/api/upload/split", {"token": "one"})["parts"]] == ["e.obj"]

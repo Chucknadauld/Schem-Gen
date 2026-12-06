@@ -163,3 +163,67 @@ def test_dropping_the_missing_mtl_and_texture_completes_the_model(tmp_path):
 
     _put("other", "other.obj", _obj_text(tmp_path))  # a new model is never merged into this one
     assert not upload_completes("other", s.model, ["tex/skin.png"])
+
+
+# -- several models in one drop ----------------------------------------------------------------------
+def test_one_model_with_its_side_files_is_not_split(tmp_path):
+    from schemgen.studio import split_upload
+
+    _put("s1", "statue.obj", _obj_text(tmp_path))
+    _put("s1", "statue.mtl", b"newmtl a\nKd 1 0 0\n")
+    _put("s1", "textures/skin.png", b"png")
+    assert split_upload("s1") == [("s1", "statue.obj")]
+    assert finish_upload("s1").name == "statue.obj"
+
+
+def test_several_models_split_and_share_their_side_files(tmp_path):
+    from schemgen.studio import split_upload
+
+    _put("s2", "a.obj", _obj_text(tmp_path))
+    _put("s2", "b.obj", _obj_text(tmp_path))
+    _put("s2", "shared.mtl", b"newmtl a\nKd 1 0 0\n")
+    _put("s2", "textures/skin.png", b"png")  # a folder of textures is not a model
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("pack/c.obj", _obj_text(tmp_path))
+    _put("s2", "c.zip", buf.getvalue())
+    _put("s2", "car/d.obj", _obj_text(tmp_path))  # a dropped folder holding a model
+    parts = split_upload("s2")
+    assert [n for _t, n in parts] == ["c.zip", "car", "a.obj", "b.obj"]
+    models = [finish_upload(t) for t, _n in parts]
+    assert [m.name for m in models] == ["c.obj", "d.obj", "a.obj", "b.obj"]
+    for m in models[2:]:  # the loose side files went with each loose model
+        assert (m.parent / "shared.mtl").exists() and (m.parent / "textures" / "skin.png").exists()
+        assert not (m.parent / "b.obj" if m.name == "a.obj" else m.parent / "a.obj").exists()
+
+
+def test_a_drop_of_only_pictures_opens_each(tmp_path):
+    from schemgen.studio import split_upload
+
+    _put("s3", "one.png", b"png")
+    _put("s3", "two.jpg", b"jpg")
+    _put("s3", "notes.txt", b"hi")
+    assert [n for _t, n in split_upload("s3")] == ["one.png", "two.jpg"]
+
+
+def test_a_dropped_folder_of_models_is_split_but_one_models_folder_is_not(tmp_path):
+    from schemgen.studio import split_upload
+
+    obj = _obj_text(tmp_path)
+    _put("s4", "hand off/nieko/source/Nieko.fbx", obj)  # a folder of models, inside a wrapper
+    _put("s4", "hand off/nieko/textures/skin.png", b"png")
+    _put("s4", "hand off/nurse/chagarin/F_V1_Figure.stl", obj)
+    _put("s4", "hand off/nurse/chagarin/F_P_Support_Figure.stl", obj)
+    _put("s4", "hand off/newgirl5.stl", obj)
+    _put("s4", "hand off/newgirl5.obj", obj)  # the same model twice: one tab
+    parts = split_upload("s4")
+    assert [n for _t, n in parts] == ["nieko", "nurse", "newgirl5.obj"]
+    models = [finish_upload(t) for t, _n in parts]
+    assert [m.name for m in models] == ["Nieko.fbx", "F_V1_Figure.stl", "newgirl5.obj"]
+
+    for name in ("F_V1_Figure.stl", "F_P_Support_Figure.stl", "F_V1_Stand.stl"):  # one figure's parts
+        _put("s5", f"sweet-nurse/chagarin/sweet-nurse-f/{name}", obj)
+    assert [n for _t, n in split_upload("s5")] == ["sweet-nurse"]
+    _put("s6", "volley/source/girl.glb", b"glb")  # one model's pack: its source and textures
+    _put("s6", "volley/textures/skin.png", b"png")
+    assert [n for _t, n in split_upload("s6")] == ["volley"]

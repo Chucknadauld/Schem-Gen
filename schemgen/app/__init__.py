@@ -392,12 +392,15 @@ class AppHandler(BaseHTTPRequestHandler):
             self._fail(exc)
 
     def _app_post(self, route: str, body: dict[str, Any]) -> None:
-        from ..studio import delete_project, duplicate_project, finish_upload, rename_project
+        from ..studio import delete_project, duplicate_project, finish_upload, rename_project, split_upload
 
         app = self.app
         if route == "new":
             sid = app.new_art() if body.get("kind") == "art" else app.new_model(None)
             self._json({"ok": True, "url": app.path(sid)})
+        elif route == "upload/split":  # several models dropped at once: one upload (and tab) each
+            parts = split_upload(str(body.get("token") or ""))
+            self._json({"ok": True, "parts": [{"token": t, "name": n} for t, n in parts]})
         elif route == "upload/done":  # a model dropped on the home screen opens in its own studio
             model = finish_upload(str(body.get("token") or ""))
             self._json({"ok": True, "url": app.path(app.new_model(model)), "model": str(model)})
@@ -442,7 +445,7 @@ class AppHandler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def _studio_post(self, o: OpenStudio, route: str, body: dict[str, Any]) -> None:
-        from ..studio import add_to_model, finish_upload, upload_completes
+        from ..studio import add_to_model, finish_upload, split_upload, upload_completes
 
         s = o.session
         if route == "settings":
@@ -477,6 +480,10 @@ class AppHandler(BaseHTTPRequestHandler):
                 added = add_to_model(token, s.model, missing)
                 s.open_model(s.model, same=True)
                 self._json({"ok": True, "model": str(s.model), "added": added})
+                return
+            parts = split_upload(token)
+            if len(parts) > 1:  # several models: each opens in a studio of its own, this one stays
+                self._json({"ok": True, "parts": [{"token": t, "name": n} for t, n in parts]})
                 return
             model = finish_upload(token)
             s.open_model(model)
