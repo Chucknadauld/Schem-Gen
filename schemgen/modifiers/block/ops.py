@@ -207,3 +207,80 @@ def script(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
         base_dir=getattr(ctx, "base_dir", None) or Path.cwd(),
     )
     return run_block_script(bg, str(path), sctx)
+
+
+# -- touch-ups: blocks painted, added or removed by hand ----------------------------------------------
+TOUCH_MODES = ("paint", "add", "remove")
+
+
+def _scaled_cells(x: int, y: int, z: int, ratio: float, mode: str) -> list[tuple[int, int, int]]:
+    """Where a touched block lands at another size: every block its cube covers when growing (so a
+    painted patch stays a patch), the nearest one when shrinking or adding."""
+    if abs(ratio - 1.0) < 1e-9:
+        return [(x, y, z)]
+    if ratio < 1.0 or mode == "add":
+        return [(round(x * ratio), round(y * ratio), round(z * ratio))]
+    rng = [
+        range(int(np.ceil((v - 0.5) * ratio - 0.5)), int(np.floor((v + 0.5) * ratio - 0.5)) + 1)
+        for v in (x, y, z)
+    ]
+    cells = [(a, b, c) for a in rng[0] for b in rng[1] for c in rng[2]]
+    return cells or [(round(x * ratio), round(y * ratio), round(z * ratio))]
+
+
+def touch_up(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
+    """`touch_up {cells: [[x, y, z, block, mode, size], …], size, current_size}` — hand edits in
+    world coordinates, applied in order (a later edit of the same block wins). `paint` changes a
+    block that is there, `add` puts one where there is air (the grid grows if needed), `remove`
+    takes one away. A cell's `size` (else the step's `size`) is the model size it was made at; at
+    another `current_size` it is scaled, so edits survive a resize."""
+    cells = params.get("cells") or []
+    if not cells:
+        return bg
+    default_size = float(params.get("size") or 0)
+    current = float(params.get("current_size") or 0)
+    edits: list[tuple[int, int, int, str, str]] = []
+    for cell in cells:
+        if len(cell) < 4:
+            raise ValueError(f"touch_up cell needs x, y, z and a block: {cell!r}")
+        x, y, z = (int(round(float(v))) for v in cell[:3])
+        mode = str(cell[4]) if len(cell) > 4 else "paint"
+        if mode not in TOUCH_MODES:
+            raise ValueError(f"touch_up mode must be one of {TOUCH_MODES}, not {mode!r}")
+        name = AIR if mode == "remove" else namespace_block(str(cell[3]))
+        size = float(cell[5]) if len(cell) > 5 and cell[5] else default_size
+        ratio = (current - 1.0) / (size - 1.0) if size > 1 and current > 1 else 1.0
+        edits.extend((a, b, c, name, mode) for a, b, c in _scaled_cells(x, y, z, ratio, mode))
+    origin = bg.origin.astype(np.int64)
+    blocks = bg.blocks
+    adds = np.array([e[:3] for e in edits if e[4] == "add"], dtype=np.int64).reshape(-1, 3)
+    if len(adds):  # grow the grid to take blocks added past its edge
+        lo = np.minimum(origin, adds.min(axis=0))
+        hi = np.maximum(origin + np.asarray(blocks.shape) - 1, adds.max(axis=0))
+        if (lo < origin).any() or (hi >= origin + np.asarray(blocks.shape)).any():
+            grown = np.zeros(tuple(int(v) for v in hi - lo + 1), dtype=np.int32)
+            s = origin - lo
+            grown[
+                s[0] : s[0] + blocks.shape[0], s[1] : s[1] + blocks.shape[1], s[2] : s[2] + blocks.shape[2]
+            ] = blocks
+            blocks, origin = grown, lo
+    else:
+        blocks = blocks.copy()
+    palette = list(bg.palette)
+    index = {n: i for i, n in enumerate(palette)}
+    shape = np.asarray(blocks.shape)
+    for x, y, z, name, mode in edits:
+        p = np.array([x, y, z]) - origin
+        if (p < 0).any() or (p >= shape).any():
+            continue
+        here = blocks[p[0], p[1], p[2]]
+        if (mode == "paint" and here == 0) or (mode == "add" and here != 0):
+            continue  # painting needs a block there; adding needs an empty spot
+        if name not in index:
+            index[name] = len(palette)
+            palette.append(name)
+        blocks[p[0], p[1], p[2]] = index[name]
+    out = BlockGrid(
+        blocks, palette, origin.astype(np.int32), bg.voxel_coords, bg.voxel_colours, list(bg.warnings)
+    )
+    return out.compact()

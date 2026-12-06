@@ -29,12 +29,15 @@ from ..report import Report, build_report, format_count
 from ..studio import (
     _has_stock,
     _safe_name,
+    block_name_at,
     export_extensions,
     export_summary,
     install_subdirs,
     install_target,
     projects_dir,
     save_thumb,
+    touchups_from,
+    with_touchups,
 )
 from . import build, design_name, design_view
 from .canvas import BlockPick, Canvas
@@ -48,9 +51,10 @@ EXTRA_DEFAULTS: dict[str, Any] = {
     "dither_magnitude": 32.0,
     "smoothness": 0.2,
     "seed": 0,
+    "touchups": {"size": 0, "cells": []},  # hand edits from the brush (block modifier `touch_up`)
 }
 ART_KEYS = tuple(f.name for f in ArtConfig.__dataclass_fields__.values())
-PROJECT_SECTIONS = ("art", "seed", "voxel_modifiers", "assign")
+PROJECT_SECTIONS = ("art", "seed", "voxel_modifiers", "assign", "block_modifiers")
 
 
 def settings_from_config(cfg: Config) -> dict[str, Any]:
@@ -78,6 +82,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         elif name == "dither":
             s["dither_mode"] = str(params.get("mode", "ordered"))
             s["dither_magnitude"] = float(params.get("magnitude", 32))
+    s["touchups"] = touchups_from(cfg)
     return s
 
 
@@ -94,6 +99,7 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     cfg.voxel_modifiers = mods
     cfg.assign = replace(cfg.assign, palette=str(s.get("palette") or "all"), include=[], exclude=[],
                          smoothness=float(s.get("smoothness", 0.2)))  # fmt: skip
+    cfg.block_modifiers = with_touchups(cfg.block_modifiers, s.get("touchups"))
     return cfg
 
 
@@ -272,6 +278,10 @@ class ArtSession:
         ctype = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
         return path.read_bytes(), ctype
 
+    def block_at(self, block: list[float]) -> dict[str, Any]:
+        """The block at `block` (the 3D view's block coordinates), for the brush's picker."""
+        return block_name_at(self.blocks, block)
+
     def install_dir(self) -> Path:
         from ..pipeline import default_schematics_dir
 
@@ -315,6 +325,7 @@ class ArtSession:
             "install_dir": str(self.install_dir()),
             "install_default": bool(self.base.export.install),
             "install_subdirs": install_subdirs(self.install_dir()),
+            "origin": [int(v) for v in self.blocks.origin] if self.blocks is not None else None,
             "out_dir": str(Path("out").resolve()),
             "design_view": design_view(cfg.art),
             "has_helpers": bool(cfg.art.temp or cfg.art.floor) and cfg.art.orientation != "flat",

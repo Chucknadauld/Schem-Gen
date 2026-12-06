@@ -182,14 +182,16 @@ def stage_assign(grid: VoxelGrid, config: Config, atlas: Atlas, palette: Palette
 def stage_block_modifiers(bg: BlockGrid, config: Config, atlas: Atlas, palette: Palette) -> BlockGrid:
     """Block modifiers, then the fix-ups that must hold whatever they did: stock limits, gravity
     (no sand/powder over air), and min per block again (the fix-ups can leave a few of a kind;
-    merge_rare only merges into blocks with stock to spare and never hangs a gravity block)."""
+    merge_rare only merges into blocks with stock to spare and never hangs a gravity block), then
+    hand touch-ups, then the gravity check once more, always last."""
     from .gravity import support_falling
 
     ctx = ModifierContext(
         seed=config.seed, base_dir=Path(config.base_dir or "."), atlas=atlas, palette=palette
     )
     settings = assign_settings(config)
-    bg = apply_block_modifiers(bg, config.block_modifiers, ctx)
+    touch = [m for m in config.block_modifiers if _modifier_name(m) == "touch_up"]
+    bg = apply_block_modifiers(bg, [m for m in config.block_modifiers if m not in touch], ctx)
     if palette.stock:
         from .stock import limit_to_stock
 
@@ -198,8 +200,18 @@ def stage_block_modifiers(bg: BlockGrid, config: Config, atlas: Atlas, palette: 
     rare = [m for m in config.block_modifiers if _modifier_name(m) == "merge_rare"]
     if rare:
         bg = apply_block_modifiers(bg, rare, ctx)
+    # hand touch-ups win over every automatic step, but not over the gravity check
+    bg = apply_block_modifiers(bg, [with_current_size(m, config) for m in touch], ctx)
     # always last: no gravity block may end up over air, whatever the steps above did
     return support_falling(bg, atlas, palette, settings)
+
+
+def with_current_size(mod: Any, config: Config) -> Any:
+    """A `touch_up` step told the model size of this run, so edits made at another size scale."""
+    from .modifiers import normalise_modifier
+
+    name, params = normalise_modifier(mod)
+    return {name: {**params, "current_size": int(config.voxelise.size)}}
 
 
 def _modifier_name(mod: Any) -> str | None:

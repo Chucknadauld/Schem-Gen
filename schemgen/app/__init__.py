@@ -472,6 +472,8 @@ class AppHandler(BaseHTTPRequestHandler):
         elif route == "close":
             self.app.close(o.id)
             self._json({"ok": True})
+        elif route == "block/at":  # the brush's picker: which block is here
+            self._json(s.block_at([float(v) for v in body.get("block") or []]))
         elif route == "light/at" and o.kind == "model":  # clicked spot on the model -> light angles
             self._json(s.light_at([float(v) for v in body.get("block") or []]))
         elif route == "upload/done":  # a model dropped on a studio replaces its model, keeping the look

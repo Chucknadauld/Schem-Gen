@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from ..atlas import load_atlas
-from ..blockgrid import BlockGrid
+from ..blockgrid import AIR, BlockGrid
 from ..config import Config
 from ..constants import namespace_block
 from ..importers import archive as _archive
@@ -80,6 +80,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "pose": None,  # {"name": label or None, "local": {joint: [x, y, z, w]}}: see schemgen.pose
     "rig": None,  # marker positions of a hand-placed skeleton (models that came without one)
     "pose_keep_scale": True,  # `size` keeps meaning the unposed model's size
+    "touchups": {"size": 0, "cells": []},  # hand edits from the brush (block modifier `touch_up`)
 }
 NO_SCAN: dict[str, Any] = {"running": False, "done": 0, "total": 0, "target": 0, "results": [], "error": None}
 VOXELISE_KEYS = (
@@ -122,6 +123,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             continue
         if bname == "merge_rare":
             s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
+    s["touchups"] = touchups_from(cfg)
     s.update(
         quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_tone=0.0, auto_levels=False, light=False
     )
@@ -168,6 +170,37 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
     elif isinstance(a.palette, str):
         s["palette"] = {"name": a.palette, "blocks": [], "bias": dict(a.bias or {})}
     return s
+
+
+NO_TOUCHUPS: dict[str, Any] = {"size": 0, "cells": []}
+
+
+def touchups_from(cfg: Config) -> dict[str, Any]:
+    """The brush edits a config carries (its `touch_up` block step), as studio settings."""
+    from ..modifiers import normalise_modifier
+
+    for mod in cfg.block_modifiers:
+        try:
+            name, params = normalise_modifier(mod)
+        except (TypeError, ValueError):
+            continue
+        if name == "touch_up":
+            return {
+                "size": int(params.get("size") or 0),
+                "cells": [list(c) for c in params.get("cells") or []],
+            }
+    return copy.deepcopy(NO_TOUCHUPS)
+
+
+def with_touchups(mods: list[Any], touch: dict[str, Any] | None) -> list[Any]:
+    """`mods` without any old `touch_up` step, plus one for `touch` when it has edits."""
+    out = [m for m in mods if not (isinstance(m, dict) and "touch_up" in m) and m != "touch_up"]
+    cells = (touch or {}).get("cells") or []
+    if cells:
+        out.append(
+            {"touch_up": {"size": int((touch or {}).get("size") or 0), "cells": [list(c) for c in cells]}}
+        )
+    return out
 
 
 def _has_stock(name: str, base: Config) -> bool:
@@ -263,6 +296,7 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     cfg.block_modifiers = [m for m in cfg.block_modifiers if not _is_merge_rare(m)]
     if int(s.get("min_blocks", 0)) > 0:
         cfg.block_modifiers.append({"merge_rare": {"min_count": int(s["min_blocks"])}})
+    cfg.block_modifiers = with_touchups(cfg.block_modifiers, s.get("touchups"))
     pal = s.get("palette") or {}
     if pal.get("blocks"):
         palette_spec: Any = {
@@ -847,6 +881,10 @@ class StudioSession:
         """Working, or about to: a change that is queued counts, so the page never sees a gap."""
         return self.busy or self.pending is not None or self._open_request is not None
 
+    def block_at(self, block: list[float]) -> dict[str, Any]:
+        """The block at `block` (the 3D view's block coordinates), for the brush's picker."""
+        return block_name_at(self.blocks, block)
+
     def light_at(self, block: list[float]) -> dict[str, float]:
         """Light direction that hits the block at `block` (the 3D view's block coordinates) head on:
         the smoothed surface direction there, as the `light` step's azimuth and elevation."""
@@ -880,6 +918,7 @@ class StudioSession:
             "types": self.report.unique_blocks if self.report else 0,
             "tone": self.tone,
             "notes": self.notes,
+            "origin": [int(v) for v in self.blocks.origin] if self.blocks is not None else None,
             "warnings": self.warnings,
             "exports": self.exports,
             "scan": self.scan,
@@ -999,6 +1038,15 @@ class StudioSession:
         self.exports.append(str(run_folder.resolve()))
         saved = self.save_project(name, thumb)  # every export also shows up in the saved projects
         return export_summary(result, run_folder, project, saved.stem, summarize(result))
+
+
+def block_name_at(bg: BlockGrid | None, block: list[float]) -> dict[str, Any]:
+    if bg is None:
+        raise ValueError("nothing is built yet")
+    p = [int(round(float(v))) for v in block[:3]]
+    inside = all(0 <= p[i] < bg.blocks.shape[i] for i in range(3))
+    name = bg.palette[int(bg.blocks[p[0], p[1], p[2]])] if inside else AIR
+    return {"block": name, "world": [int(bg.origin[i]) + p[i] for i in range(3)]}
 
 
 def install_subdirs(root: Path, depth: int = 2, limit: int = 300) -> list[str]:

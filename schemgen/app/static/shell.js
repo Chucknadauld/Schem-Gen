@@ -2,6 +2,7 @@
 // toolbars, talking to the server (settings out, state in), undo/redo, save, export and the
 // materials list. Each page adds its own tabs of controls on top (studio.js, art.js).
 import { Viewport } from './view3d.js';
+import { createBrush } from './brush.js';
 import { h, clear, put, clone, same, clamp, fmtInt, store, icon, button, api, toast, fail, modal, askText, menu, shortcuts, MOD,
   History, Form, tabs, panelResizer, Blocks, niceName, pageDrop, copyText, FORMATS } from './ui.js';
 
@@ -54,7 +55,9 @@ export async function createStudio(opts) {
   const vpmsg = h('div', { class: 'vpmsg' });
   const snapBar = h('div', { class: 'glass vgroup' });
   const toolBar = h('div', { class: 'vp br' });
-  viewEl.append(progress, vpmsg, h('div', { class: 'vp bl' }, snapBar), toolBar);
+  const beforeBadge = h('div', { class: 'glass', hidden: true, style: { position: 'absolute', top: '12px', left: '50%', transform: 'translateX(-50%)',
+    padding: '6px 14px', borderRadius: '999px', fontWeight: '600', pointerEvents: 'none', zIndex: 5 } }, 'Before your last change');
+  viewEl.append(progress, vpmsg, h('div', { class: 'vp bl' }, snapBar), toolBar, beforeBadge);
   const resizer = h('div', { class: 'resizer', tip: 'Drag to resize the panel (double-click to reset)' });
   const nav = h('nav', { class: 'tabs', role: 'tablist' });
   const panel = h('aside', { class: 'panel' }, nav);
@@ -103,16 +106,18 @@ export async function createStudio(opts) {
   /** A local edit: update the settings, tell the server, remember it for undo. */
   studio.change = (patch, { live = false, undoable = true } = {}) => {
     if (opts.beforeChange) patch = opts.beforeChange(patch, studio) || patch;
+    markBefore();
     studio.S = { ...studio.S, ...clone(patch) };
     lastEditAt = performance.now();
     Object.assign(queue, clone(patch));
     clearTimeout(sendTimer); sendTimer = setTimeout(flush, live ? 110 : 20);
     if (undoable) { clearTimeout(commitTimer); commitTimer = setTimeout(() => history.push(studio.S), live ? 500 : 250); }
     drawDirty();
+    if (brush) brush.onSettings();
     opts.onChange && opts.onChange(patch, studio);
   };
   function applyAll(snapshot) {   // undo / redo / reset everything: replace every setting
-    clearTimeout(commitTimer);
+    clearTimeout(commitTimer); markBefore();
     studio.S = snapshot; lastEditAt = performance.now(); queue = clone(snapshot);
     clearTimeout(sendTimer); sendTimer = setTimeout(flush, 20);
     studio.form.sync(); opts.onAdopt && opts.onAdopt(studio.S, studio); drawDirty();
@@ -154,6 +159,7 @@ export async function createStudio(opts) {
     if (first || !history.items.length) history.reset(studio.S); else { history.items[history.at] = JSON.stringify(studio.S); }
     if (first || lastEditAt === 0) savedSnap = JSON.stringify(studio.S);   // nothing edited here yet: this is the saved look
     if (studio.form) { studio.form.sync(); opts.onAdopt && opts.onAdopt(studio.S, studio); }
+    if (brush) brush.onSettings();
     drawDirty();
   }
   async function loadBlocks() {
@@ -161,11 +167,36 @@ export async function createStudio(opts) {
     try { d = await api(opts.blocksUrl ? opts.blocksUrl(studio) : 'api/blocks'); } catch (e) { return fail(e); }
     const key = (opts.viewKey ? opts.viewKey(studio) : '') + '|' + (studio.state.model_path || '');
     const refit = firstBlocks || key !== studio._viewKey; studio._viewKey = key;
+    curBlocks = d;
+    if (brush) brush.onBlocks(d);
+    if (showingBefore) return;   // B is held: the new build shows when it is let go
     view.setBlocks(d, { refit, view: typeof opts.firstView === 'function' ? opts.firstView(studio) : (opts.firstView || 'iso') });
     if (d.count) firstBlocks = false;
     setLayer(layerAtTop ? d.dims[1] : +layer.value);
   }
   studio.reloadBlocks = loadBlocks;
+
+  // ---- before / after: hold B (or the Before button) to see the build as it was before the last change
+  let curBlocks = null, beforeBlocks = null, showingBefore = false, brush = null;
+  function markBefore() {   // the first edit after a pause starts a new change: remember the build it started from
+    if (curBlocks && performance.now() - lastEditAt > 1500) beforeBlocks = curBlocks;
+  }
+  function showBefore(on) {
+    if (on === showingBefore) return;
+    if (on && (!beforeBlocks || beforeBlocks === curBlocks)) { toast('Nothing to compare yet: change something, then hold B.'); return; }
+    showingBefore = studio.showingBefore = on; beforeBadge.hidden = !on; beforeBtn.classList.toggle('on', on);
+    const d = on ? beforeBlocks : curBlocks;
+    if (d) { view.setBlocks(d, { refit: false }); setLayer(layerAtTop ? d.dims[1] : +layer.value); }
+  }
+  studio.showBefore = showBefore;
+  const beforeBtn = h('button', { type: 'button', tip: 'Hold to see the build before your last change (or hold B)' }, icon('eye'), 'Before');
+  beforeBtn.addEventListener('pointerdown', e => { beforeBtn.setPointerCapture(e.pointerId); showBefore(true); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) beforeBtn.addEventListener(ev, () => showBefore(false));
+  snapBar.append(beforeBtn);
+  const typingIn = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range' && e.target.type !== 'checkbox';
+  addEventListener('keydown', e => { if ((e.key === 'b' || e.key === 'B') && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e)) showBefore(true); });
+  addEventListener('keyup', e => { if (e.key === 'b' || e.key === 'B') showBefore(false); });
+  addEventListener('blur', () => showBefore(false));
   studio.flush = flush;   // send queued edits now (before asking the server something that depends on them)
 
   let toldError = null;
@@ -342,7 +373,7 @@ export async function createStudio(opts) {
   }
   function showKeys() {
     const rows = [[`${MOD}Z`, 'Undo'], [`Shift+${MOD}Z`, 'Redo'], [`${MOD}S`, 'Save the project'], [`${MOD}E`, 'Export'], ['1 – 9', 'Switch tab'],
-      ['F', 'Fit the build in view'], ['G', 'Ground grid on/off'], ['T', 'Textures on/off'], ['[  ]', 'Cut layers down / up'], ['Drag', 'Orbit'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom toward the pointer'],
+      ['F', 'Fit the build in view'], ['G', 'Ground grid on/off'], ['T', 'Textures on/off'], ['B (hold)', 'See the build before your last change'], ['P', 'Touch-up brush on/off (Alt-click picks a block)'], ['[  ]', 'Cut layers down / up'], ['Drag', 'Orbit'], ['Right-drag', 'Pan'], ['Wheel', 'Zoom toward the pointer'],
       ['Drag a number', 'Change it (Shift = ×10)']];
     modal({ title: 'Keyboard and mouse', body: h('dl', { class: 'kv' }, rows.map(([k, v]) => [h('dt', null, h('kbd', null, k)), h('dd', null, v)])), actions: [{ label: 'Close', kind: 'primary' }] });
   }
@@ -359,6 +390,8 @@ export async function createStudio(opts) {
   try { studio.cat = await api('api/catalogue'); }
   catch (e) { if (e.status === 404) { location.href = '/?closed=1'; return studio; } fail(e); return studio; }
   studio.blocks = new Blocks(studio.cat.atlas, studio.cat.atlas_size, 'api/sheet.png');
+  brush = createBrush(studio, view, viewEl, { sizeOf: opts.touchSize || (S => (S && !S.unlink && +S.size) || 0) });
+  toolBar.insertBefore(h('div', { class: 'glass vgroup' }, brush.button), extras);
   await poll();   // first state: settings and starting values
   studio.form = new Form({ get: () => studio.S, defaults: () => studio.D, change: (patch, o) => studio.change(patch, o) });
   const list = [];

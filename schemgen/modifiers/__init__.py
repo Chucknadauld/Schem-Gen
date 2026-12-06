@@ -131,6 +131,7 @@ def block_registry() -> dict[str, BlockModifierFn]:
         "restrict": ops.restrict,
         "merge_rare": ops.merge_rare,
         "strip_unsupported": ops.strip_unsupported,
+        "touch_up": ops.touch_up,
         "script": ops.script,
     }
 

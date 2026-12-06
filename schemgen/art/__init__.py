@@ -120,6 +120,11 @@ def build(
     canvas = build_canvas(cfg, atlas, palette)
     rng = np.random.default_rng(int(cfg.seed) + 1)
     bg = place(canvas, cfg.art, rng, helpers=helpers)
+    touch: list[Any] = [m for m in cfg.block_modifiers if isinstance(m, dict) and "touch_up" in m]
+    if touch:  # hand touch-ups from the studio's brush
+        from ..modifiers import apply_block_modifiers
+
+        bg = apply_block_modifiers(bg, touch)
     if atlas is not None:
         missing = sorted({n for n in bg.palette[1:] if not atlas.has(n)})
         if missing:
