@@ -104,7 +104,7 @@ function buildText(pane, s) {
       f.seg({ key: 'size_by', label: 'Set the', options: [['height', 'Height'], ['width', 'Width']], enabled: x => !x.stretch, help: 'Choose one; the other follows the shape of the text so nothing is squashed.' }),
       hRow, wRow, sizeNote,
       f.toggle({ key: 'stretch', label: 'Stretch to exactly this width and height', help: 'Uses both numbers and stretches the design to fit them.' }),
-    ]),
+    ], { auto: artAuto('size') }),
     h('section', { class: 'group' }, h('div', { class: 'gh' }, h('h3', null, 'Font'), h('span', { class: 'muted' }, fontNow)),
       h('div', { class: 'row' }, fontSearch), cats, fontList,
       h('p', { class: 'note' }, 'Each row is your own text in that font. To add fonts, put .ttf files in ', h('code', null, s.cat.fonts_dir), ' or run ', h('code', null, 'schemgen fonts install NAME'), '.')),
@@ -114,7 +114,7 @@ function buildText(pane, s) {
       f.slider({ key: 'letter_spacing', label: 'Letter gap', min: -10, max: 30, step: 1, unit: 'blocks', help: 'Extra blocks between letters. Negative pulls them together.' }),
       f.slider({ key: 'line_spacing', label: 'Line gap', min: 0.5, max: 2.5, step: 0.05, help: 'Distance between lines of text (1 = the font’s normal spacing).' }),
       f.seg({ key: 'align', label: 'Line up', options: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], help: 'For text with several lines.' }),
-    ]),
+    ], { auto: artAuto('letter_shape') }),
     buildTexts(s));
   refreshFonts(); drawFontSel();
 }
@@ -342,7 +342,7 @@ function buildBlocks(pane, s) {
       blockRow(s, 'outline', 'Outline', 'A border around every letter. Needs a width.'),
       f.number({ key: 'outline_width', label: 'Outline width', min: 0, max: 50, unit: 'blocks', enabled: x => !!x.outline }),
       f.seg({ key: 'outline_mode', label: 'Outline goes', options: [['outside', 'Outside', 'The letters grow by the outline'], ['inside', 'Inside', 'The outline eats into the letters']], enabled: x => !!x.outline && x.outline_width > 0 }),
-    ]),
+    ], { auto: artAuto('letters') }),
     f.group('A different block per letter', () => [
       h('p', { class: 'note' }, 'Click a letter to give it its own block or outline.'), lettersBox,
       pattern('letter_blocks', 'Repeat blocks', 'obsidian | gold_block'), pattern('letter_outlines', 'Repeat outlines', 'red_wool | blue_wool'),
@@ -353,7 +353,7 @@ function buildBlocks(pane, s) {
       f.number({ key: 'shadow_offset', index: 1, label: 'Shadow down', min: -200, max: 200, unit: 'blocks', enabled: x => !!x.shadow }),
       blockRow(s, 'background', 'Background', 'A solid rectangle behind everything.'),
       f.number({ key: 'padding', label: 'Margin', min: 0, max: 500, unit: 'blocks', enabled: x => !!x.background, help: 'Extra background around the design.' }),
-    ]),
+    ], { auto: artAuto('shadow') }),
     f.group('Thickness', () => [
       f.number({ key: 'depth', label: 'Layers thick', min: 1, max: 64, help: '1 is a single sheet of blocks.' }),
       blockRow(s, 'back', 'Layers behind', 'What the layers behind the front one are made of.', 'Same as the front', true, { enabled: x => x.depth > 1 }),

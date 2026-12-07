@@ -305,6 +305,16 @@ class ArtSession:
         from . import picture_palette
 
         cfg = self.config()
+        if group in ("size", "letter_shape", "letters", "shadow"):
+            from . import autos
+
+            if group == "size":
+                return autos.auto_size(cfg.art)
+            if group == "letter_shape":
+                return autos.auto_letter_shape(cfg.art)
+            if group == "letters":
+                return autos.auto_letters(cfg.art, self.atlas)
+            return autos.auto_shadow(cfg.art, self.atlas)
         image = cfg.art.image
         if group in ("stencil", "colours") and not image:
             return {"patch": {}, "note": "Add a picture first."}

@@ -108,6 +108,15 @@ def _add_voxelise_args(p: argparse.ArgumentParser) -> None:
     )
     c.add_argument("--no-default-vmods", action="store_true", help="drop the default quantise + dither")
     c.add_argument(
+        "--good-lighting",
+        nargs="?",
+        const=1.0,
+        type=float,
+        metavar="AMOUNT",
+        help="soft light from all around and above, baked into the colours so the shape shows from "
+        "every side (0..1, default 1)",
+    )
+    c.add_argument(
         "--light",
         nargs="?",
         const="-35,35",
@@ -397,6 +406,10 @@ def config_from_args(args: argparse.Namespace) -> Config:
         )
     if getattr(args, "hollow", None):
         cfg.voxel_modifiers = _with_step(cfg.voxel_modifiers, {"hollow_fill": {"mode": "hollow"}})
+    if getattr(args, "good_lighting", None) is not None:
+        rest = [m for m in cfg.voxel_modifiers if _step_name(m) != "good_light"]
+        amount = float(args.good_lighting)
+        cfg.voxel_modifiers = ([{"good_light": {"amount": amount}}] if amount > 0 else []) + rest
     if getattr(args, "light", None):
         az, el = _numbers(args.light, 2, "--light")
         rest = [m for m in cfg.voxel_modifiers if m != "light" and not (isinstance(m, dict) and "light" in m)]

@@ -154,7 +154,8 @@ def test_model_from_drop_to_export_and_project_management(client, tmp_path):
             assert any(it["patch"] == {"size": 6} for it in p["items"])
     assert client.post(url + "api/previews", {"kind": "nope"})["status"] == 400
     # auto buttons: every group answers with settings and a sentence
-    for group in ("orientation", "inside", "adjust", "light", "simplify", "matching", "all"):
+    groups = ("size", "orientation", "cut", "inside", "surface", "adjust", "light", "simplify")
+    for group in (*groups, "matching", "blocks_advanced", "all"):
         r = client.post(url + "api/auto", {"group": group})
         assert isinstance(r["patch"], dict) and r["note"]
     assert client.post(url + "api/auto", {"group": "all"})["patch"]["hollow"] is True
@@ -236,6 +237,9 @@ def test_art_studio_through_the_app(client, tmp_path):
     assert state["has_helpers"] and state["name"] == "HI"
     with_temp = client.json(url + "api/blocks")["count"]
     assert 0 < client.json(url + "api/blocks?design=1")["count"] < with_temp  # the design alone
+    for group in ("size", "letter_shape", "letters", "shadow"):  # auto buttons answer with a sentence
+        r = client.post(url + "api/auto", {"group": group})
+        assert isinstance(r["patch"], dict) and r["note"]
 
     buf = io.BytesIO()
     Image.new("RGBA", (6, 4), (200, 30, 30, 255)).save(buf, "PNG")

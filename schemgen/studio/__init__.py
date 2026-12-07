@@ -57,6 +57,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "gamma": 1.0,
     "auto_tone": 0.0,  # 0 = off, up to 1 = the full correction (voxel modifier `auto_tone`)
     "auto_levels": False,  # the older plain stretch, kept so old projects reopen as they were
+    "good_light": 0.0,  # all-around studio lighting, 0 = off, 1 = full (voxel modifier `good_light`)
     "light": False,  # shine a lamp on the model (voxel modifier `light`)
     "light_azimuth": -35.0,
     "light_elevation": 35.0,
@@ -133,7 +134,14 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
     s["touchups"] = touchups_from(cfg)
     s.update(
-        quantise=0.0, dither_mode="off", kmeans=0, hollow=False, auto_tone=0.0, auto_levels=False, light=False
+        quantise=0.0,
+        dither_mode="off",
+        kmeans=0,
+        hollow=False,
+        auto_tone=0.0,
+        auto_levels=False,
+        light=False,
+        good_light=0.0,
     )
     for mod in cfg.voxel_modifiers:
         try:
@@ -153,6 +161,8 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["auto_tone"] = float(params.get("strength", 1.0))
         elif name == "auto_levels":
             s["auto_levels"] = True
+        elif name == "good_light":
+            s["good_light"] = float(params.get("amount", params.get("value", 1.0)))
         elif name == "light":
             s["light"] = True
             for k in ("azimuth", "elevation", "strength", "occlusion"):
@@ -266,7 +276,10 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
     cut_last = cut is not None and not cut["cut"]["cap"] and bool(s.get("hollow"))
     if cut is not None and not cut_last:
         mods.append(cut)
-    if s.get("light"):  # first: the shading is part of the model's colours from here on
+    # Lighting first: the shading is part of the model's colours from here on.
+    if float(s.get("good_light", 0)) > 0:
+        mods.append({"good_light": {"amount": float(s["good_light"])}})
+    if s.get("light"):
         mods.append(
             {
                 "light": {
@@ -712,9 +725,7 @@ class StudioSession:
         if group == "all":
             patch: dict[str, Any] = {}
             notes = []
-            for g in ("orientation", "inside", "adjust", "simplify", "matching") + (
-                ("light",) if two_block else ()
-            ):
+            for g in ("orientation", "inside", "adjust", "light", "simplify", "matching"):
                 r = self.auto(g)
                 patch.update(r["patch"])
                 notes.append(r["note"])
@@ -738,12 +749,19 @@ class StudioSession:
             note = "Auto tone at 100% with the manual sliders back at neutral."
             return {"patch": {"auto_tone": 1.0, "auto_levels": False, **neutral}, "note": note}
         if group == "light":
-            strength, occlusion = (0.6, 0.6) if two_block else (0.4, 0.5)
-            patch = {"light": True, "light_azimuth": -35.0, "light_elevation": 35.0}
-            patch.update(light_strength=strength, light_occlusion=occlusion, light_shadows=True)
-            note = "Light from the front left and above, like a portrait"
-            note += ", strong enough to split two blocks into light and shadow." if two_block else "."
-            return {"patch": patch, "note": note}
+            if two_block:
+                patch = {"light": True, "light_azimuth": -35.0, "light_elevation": 35.0, "good_light": 0.0}
+                patch.update(light_strength=0.6, light_occlusion=0.6, light_shadows=True)
+                note = (
+                    "Two blocks: one lamp from the front left and above, strong enough to split them "
+                    "into light and shadow."
+                )
+                return {"patch": patch, "note": note}
+            note = (
+                "Good lighting at 100% and the lamp off: soft light from all around and above, so the "
+                "shape shows from every side, not just the front."
+            )
+            return {"patch": {"good_light": 1.0, "light": False}, "note": note}
         if group == "simplify":
             steps = {"quantise": 32.0, "dither_mode": "ordered", "kmeans": 0}
             if two_block:
@@ -762,7 +780,42 @@ class StudioSession:
                 "patch": {"match": "auto", "balance": 0.0, "smoothness": 0.2, "contextual": True},
                 "note": note,
             }
+        if group in ("size", "cut", "surface", "blocks_advanced"):
+            return self._auto_measured(group, s, cfg, palette)
         raise ValueError(f"no auto settings for {group!r}")
+
+    def _auto_measured(self, group: str, s: dict[str, Any], cfg: Config, palette: Palette) -> dict[str, Any]:
+        from . import autos
+
+        if group == "size":
+            return autos.auto_size(s, self.blocks, palette)
+        if group == "cut":
+            return autos.auto_cut(self.vox_grid)
+        if group == "blocks_advanced":
+            return autos.auto_blocks_advanced(self.vox_grid, self.atlas, palette)
+        # surface: the standard method's voxels against the tighter one's
+        if self.mesh is None or self.vox_grid is None:
+            return {"patch": {}, "note": "Build the model first, then Auto can measure it."}
+        algorithm = str(s.get("algorithm", "ray"))
+        textured = sum(1 for m in self.mesh.materials.values() if m.kind == "textured")
+
+        def voxels(alg: str) -> VoxelGrid:
+            if alg == algorithm and self.vox_grid is not None:
+                return self.vox_grid
+            return self._voxelise_now(settings_to_config({**s, "algorithm": alg}, self.base))
+
+        return autos.auto_surface(voxels("ray"), voxels("ncrb"), algorithm, textured)
+
+    def _voxelise_now(self, cfg: Config) -> VoxelGrid:
+        """Voxelise the model (posed as `cfg` says) with these settings, bypassing the caches."""
+        from ..pipeline import stage_preprocess, stage_voxelise
+        from ..pose import normalise_pose_params
+
+        step = next((op["pose"] for op in cfg.preprocess if isinstance(op, dict) and "pose" in op), None)
+        mesh = self._posable({"rig": normalise_pose_params(step).get("rig")})
+        if mesh is None:
+            raise ValueError("no model")
+        return stage_voxelise(stage_preprocess(mesh, cfg), cfg)
 
     def _palette_gap(self, palette: Palette) -> float:
         """Mean RGB distance (0..1) from the model's colours to the nearest palette block."""
@@ -788,8 +841,6 @@ class StudioSession:
     def _voxels_quiet(self, cfg: Config) -> VoxelGrid:
         """The voxels for `cfg`, from the studio's cache when it has them, without touching what
         the page shows (previews run beside the live view)."""
-        from ..pipeline import stage_preprocess, stage_voxelise
-
         if self.vox_grid is not None:
             return self.vox_grid
         key = json.dumps(
@@ -798,13 +849,7 @@ class StudioSession:
         grid = self._voxel_cache.get(key)
         if grid is not None:
             return grid
-        from ..pose import normalise_pose_params
-
-        step = next((op["pose"] for op in cfg.preprocess if isinstance(op, dict) and "pose" in op), None)
-        mesh = self._posable({"rig": normalise_pose_params(step).get("rig")})
-        if mesh is None:
-            raise ValueError("no model")
-        return stage_voxelise(stage_preprocess(mesh, cfg), cfg)
+        return self._voxelise_now(cfg)
 
     # -- settings ---------------------------------------------------------------------
     def update(self, patch: dict[str, Any]) -> None:

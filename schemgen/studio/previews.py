@@ -24,13 +24,15 @@ _SOFT = {"light_azimuth": -35.0, "light_elevation": 35.0, "light_strength": 0.35
 _DRAMA = {"light_azimuth": -65.0, "light_elevation": 25.0, "light_strength": 0.6, "light_occlusion": 0.5}
 _ABOVE = {"light_azimuth": 0.0, "light_elevation": 70.0, "light_strength": 0.45, "light_occlusion": 0.5}
 LOOKS: list[tuple[str, dict[str, Any]]] = [
+    ("Good lighting", {"good_light": 1.0, "light": False}),
+    ("Good lighting + auto tone", {"good_light": 1.0, "light": False, "auto_tone": 1.0}),
     ("Auto tone", {"auto_tone": 1.0}),
-    ("Auto tone + soft light", {"auto_tone": 1.0, "light": True, "light_shadows": True, **_SOFT}),
-    ("Dramatic light", {"auto_tone": 1.0, "light": True, "light_shadows": True, **_DRAMA}),
-    ("Light from above", {"auto_tone": 0.8, "light": True, "light_shadows": True, **_ABOVE}),
-    ("Clean: little dither", {"auto_tone": 1.0, "dither_mode": "ordered", "dither_magnitude": 8.0}),
-    ("More contrast", {"auto_tone": 1.0, "contrast": 1.2}),
-    ("More vivid", {"auto_tone": 1.0, "saturation": 1.25}),
+    ("Soft lamp light", {"light": True, "light_shadows": True, **_SOFT}),
+    ("Dramatic light", {"light": True, "light_shadows": True, **_DRAMA}),
+    ("Light from above", {"light": True, "light_shadows": True, **_ABOVE}),
+    ("Clean: little dither", {"dither_mode": "ordered", "dither_magnitude": 8.0}),
+    ("More contrast", {"contrast": 1.2}),
+    ("More vivid", {"saturation": 1.25}),
     ("Calm textures", {"smoothness": 0.6}),
 ]  # fmt: skip
 SIZE_FACTORS = (0.6, 0.8, 1.0, 1.25, 1.5, 1.8)
@@ -56,14 +58,17 @@ def png(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def thumbnail(bg: BlockGrid, atlas: Atlas, view: str = "south", px: int = 300) -> Image.Image:
+THUMB_PX = 720  # big enough to judge a face; the page shrinks it to fit
+
+
+def thumbnail(bg: BlockGrid, atlas: Atlas, view: str = "south", px: int = THUMB_PX) -> Image.Image:
     img = render_view(bg, atlas, view, RenderSettings(max_px=px * 2, background=BACKGROUND))
     img.thumbnail((px, px), Image.Resampling.LANCZOS)
     return img
 
 
 def head_closeup(
-    bg: BlockGrid, atlas: Atlas, view: str = "south", px: int = 300, share: float = 0.3
+    bg: BlockGrid, atlas: Atlas, view: str = "south", px: int = THUMB_PX, share: float = 0.3
 ) -> Image.Image:
     """The top `share` of the build seen from the front: the head, for a standing or seated
     figure. Drawn so one block is several pixels, so you see how the eyes and mouth come out."""

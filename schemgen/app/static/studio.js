@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createStudio } from './shell.js';
 import { createPoseTab } from './pose.js';
 import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
-  uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText } from './ui.js';
+  uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText, store } from './ui.js';
 
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -117,7 +117,7 @@ function buildShape(pane, s) {
       f.number({ key: 'size_xyz', index: 0, label: 'Width (X)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
       f.number({ key: 'size_xyz', index: 1, label: 'Height (Y)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
       f.number({ key: 'size_xyz', index: 2, label: 'Length (Z)', min: 3, max: 2000, unit: 'blocks', visible: x => !!x.unlink }),
-    ]),
+    ], { auto: autoFor('size') }),
     f.group('Orientation', () => [
       turn('X', 0), turn('Y', 1), turn('Z', 2),
       f.toggle({ key: 'swap_yz', label: 'Stand it up (model is Z-up)', help: 'Many STL files (Thingiverse and friends) treat Z as up and come in lying on their back. This stands them up. Leave it off for .glb files.' }),
@@ -131,7 +131,7 @@ function buildShape(pane, s) {
         help: 'On: one flat layer of blocks, coloured like the edge of the cut, closes the bottom so you cannot see inside. Off: no floor. The statue just ends at the cut with only its outer walls, open underneath.' }),
       f.toggle({ key: 'cut_tidy', label: 'Remove loose bits', enabled: hasCut,
         help: 'Takes away small pieces the cut leaves floating, such as the fingertips of a hand that hung below the cut. Parts that were separate all along stay.' }),
-    ]),
+    ], { auto: autoFor('cut') }),
     f.group('Inside', () => [
       f.toggle({ key: 'hollow', label: 'Hollow: keep only the outer shell', help: 'Removes every block that cannot be seen from outside. The fewest blocks to gather and place.' }),
       f.toggle({ key: 'fill_interior', label: 'Fill the inside solid', help: 'Fills closed-off spaces inside the model with blocks. With Hollow also on you get one clean outer shell with nothing inside.' }),
@@ -140,7 +140,7 @@ function buildShape(pane, s) {
       f.select({ key: 'algorithm', label: 'Surface method', help: 'How the model’s surface is turned into blocks. Standard suits almost everything.',
         options: [['ray', 'Standard'], ['bvh_ray', 'Standard, all surfaces (bvh_ray)'], ['ncrb', 'Tighter shell (ncrb)'], ['bvh_ray_thickness', 'Thicker walls, fewer holes'], ['solid', 'Solid (watertight models)']] }),
       f.toggle({ key: 'multisample', label: 'Smooth texture sampling', help: 'Averages 16 texture samples per block: less speckle, slightly softer. Off is faster and noisier.' }),
-    ], { id: 'shape-adv', collapsed: true }),
+    ], { id: 'shape-adv', collapsed: true, auto: autoFor('surface') }),
     h('p', { class: 'note' }, 'Changes on this tab rebuild the shape when you let go, which takes a few seconds on big models. Colour and block changes are near-instant.'));
 }
 
@@ -168,7 +168,7 @@ function buildColour(pane, s) {
     h('div', { class: 'row wrap', style: { gap: '6px', padding: '10px 0 2px' } },
       button('Try different looks', { kind: 'primary', cls: 'sm', ic: 'image', tip: 'Builds the model a few different ways (auto tone, lights, dither, contrast…) and shows them side by side. Click the one you like.',
         onclick: () => openPreviews('looks') }),
-      button('Auto everything', { cls: 'sm', ic: 'check', tip: 'Picks good settings for orientation, inside, colours, simplify and matching in one go (and the light, for two-block builds). Undo puts them back.',
+      button('Auto everything', { cls: 'sm', ic: 'check', tip: 'Picks good settings for orientation, inside, colours, light, simplify and matching in one go. Undo puts them back.',
         onclick: () => autoFor('all')() })),
     f.group('Adjust', () => [
       f.slider({ key: 'brightness', label: 'Brightness', min: -0.5, max: 0.5, step: 0.01 }),
@@ -182,7 +182,9 @@ function buildColour(pane, s) {
         help: 'The old plain stretch this project was made with. It can wash skin out to white or do nothing at all. Turn it off and use Auto tone instead.' }),
     ], { note: 'These change the model’s own colours before blocks are matched to them.', auto: autoFor('adjust') }),
     f.group('Light & shadows', () => [
-      f.toggle({ key: 'light', label: 'Shine a light on it', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
+      f.slider({ key: 'good_light', label: 'Good lighting', min: 0, max: 100, step: 5, off: 0, view: v => Math.round(100 * v), model: v => v / 100, unit: '%',
+        help: 'Soft light from all around and above, like a model in a 3D viewer: tops and rounded parts catch the light, creases, armpits and the space under the chin go darker. Looks right from every side, so it suits statues people walk around. 0 = off.' }),
+      f.toggle({ key: 'light', label: 'Lamp from one side', help: 'Shades the model as if a lamp shines on it: the side facing away gets darker, parts that block the light cast shadows, and folds and creases darken. Shows the shape even where the texture is flat, and is the biggest help for two-block builds.' }),
       lightControls(s),
       f.slider({ key: 'light_strength', label: 'Shadow darkness', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'How dark the side facing away from the light gets. 1 = black.' }),
       f.slider({ key: 'light_occlusion', label: 'Darken creases', min: 0, max: 1, step: 0.05, enabled: x => !!x.light, help: 'Darkens folds, armpits and gaps between parts (ambient occlusion).' }),
@@ -331,12 +333,28 @@ async function openPreviews(kind) {
   let job = null, last = '';
   try { await studio.flush(); job = (await api('api/previews', { kind, view })).job; } catch (e) { return fail(e); }
   const gridEl = h('div', { class: 'pgrid' }), status = h('p', { class: 'note' }, 'Starting…');
-  const dlg = modal({ title: kind === 'sizes' ? 'Compare sizes' : 'Try different looks', size: 'wide',
-    body: [h('p', { class: 'note' }, kind === 'sizes'
+  const sizes = [['m', 'Medium'], ['l', 'Large'], ['xl', 'Huge']];
+  const setSize = k => { gridEl.dataset.size = k; store.set('previewSize', k); for (const b of sizeBar.children) b.classList.toggle('on', b.dataset.k === k); };
+  const sizeBar = h('div', { class: 'seg sm', tip: 'How big the pictures are' }, sizes.map(([k, label]) => h('button', { type: 'button', 'data-k': k, onclick: () => setSize(k) }, label)));
+  const dlg = modal({ title: kind === 'sizes' ? 'Compare sizes' : 'Try different looks', size: 'full',
+    body: [h('div', { class: 'row', style: { justifyContent: 'space-between', gap: '12px' } }, h('p', { class: 'note', style: { margin: 0 } }, kind === 'sizes'
       ? 'The same model at several sizes, from the front, with a close-up of the face. Bigger always shows a little more detail; pick the smallest one whose face you are happy with. Click one to use it.'
-      : 'Your model built a few different ways, from the front. Click the one you like: it becomes your settings, and Undo goes back.'), status, gridEl],
+      : 'Your model built a few different ways, from the front. Click the one you like: it becomes your settings, and Undo goes back.'),
+      h('div', { class: 'row', style: { gap: '6px', flexShrink: 0 } }, h('span', { class: 'muted' }, 'Pictures'), sizeBar)), status, gridEl],
     actions: [{ label: 'Close', kind: 'ghost' }], onClose: () => { previewDlg = null; } });
+  setSize(store.get('previewSize', 'l'));
   const fmt = n => n.toLocaleString();
+  const zoom = (it, i, p) => {   // one look full screen, face and all
+    const big = modal({ title: it.label, size: 'full',
+      body: h('div', { class: 'pzoom' }, it.face ? h('img', { class: 'face', src: `api/preview/${p.job}-${i}-face.png`, alt: 'face' }) : null, h('img', { src: `api/preview/${p.job}-${i}.png`, alt: it.label })),
+      actions: [{ label: 'Back', kind: 'ghost' }, { label: 'Use this', kind: 'primary', run: () => { use(it); } }] });
+    return big;
+  };
+  const use = it => {
+    const now = !Object.keys(it.patch).length || (it.patch.size && it.patch.size === studio.S.size);
+    if (!now) { studio.change(it.patch); studio.form.sync(); drawLight(); toast(`Using “${it.label}”`, { kind: 'ok', action: { label: 'Undo', run: () => studio.undo() } }); }
+    dlg.close && dlg.close();
+  };
   previewDlg = {
     draw(p) {
       if (!p || p.job !== job) return;
@@ -349,9 +367,10 @@ async function openPreviews(kind) {
         const img = h('img', { src: `api/preview/${p.job}-${i}.png`, alt: it.label });
         const face = it.face ? h('img', { class: 'face', src: `api/preview/${p.job}-${i}-face.png`, alt: 'face' }) : null;
         const sh = it.total / 1728, now = !Object.keys(it.patch).length || (it.patch.size && it.patch.size === studio.S.size);
+        const zoomBtn = h('span', { class: 'pzoombtn', role: 'button', tip: 'See it full screen', onclick: e => { e.stopPropagation(); zoom(it, i, p); } }, icon('search'));
         gridEl.append(h('button', { type: 'button', class: 'ptile' + (now ? ' now' : ''), tip: now ? 'What you have now' : 'Use this',
-          onclick: () => { if (!now) { studio.change(it.patch); studio.form.sync(); drawLight(); toast(`Using “${it.label}”`, { kind: 'ok', action: { label: 'Undo', run: () => studio.undo() } }); } dlg.close && dlg.close(); } },
-          h('div', { class: 'pimg' }, face, img),
+          onclick: () => use(it) },
+          h('div', { class: 'pimg' }, face, img, zoomBtn),
           h('b', null, it.label),
           h('small', { class: 'muted' }, `${fmt(it.total)} blocks · ${sh >= 1 ? sh.toFixed(1) + ' shulkers' : Math.ceil(it.total / 64) + ' stacks'} · ${it.types} kinds`),
           it.short ? h('small', { class: 'badge warn' }, `${fmt(it.short)} more than your stash has`) : null,
@@ -457,7 +476,7 @@ function buildBlocks(pane, s) {
       f.seg({ key: 'colour_space', label: 'Colour distance', options: [['rgb', 'RGB'], ['lab', 'LAB']], help: 'How “closest colour” is measured. LAB follows the eye more closely and often picks fewer block types.' }),
       f.toggle({ key: 'lighting', label: 'Light up dark places', help: 'Swaps blocks that would sit in darkness for the closest glowing block (glowstone, sea lantern, froglights…).' }),
       f.number({ key: 'light_threshold', label: 'Darker than', min: 0, max: 14, step: 1, unit: 'light', visible: x => !!x.lighting, help: 'Blocks lit below this level get swapped (1 = only total darkness).' }),
-    ], { id: 'blocks-adv', collapsed: true }));
+    ], { id: 'blocks-adv', collapsed: true, auto: autoFor('blocks_advanced') }));
 }
 function fillPalettes() {
   const yours = studio.cat.palettes.filter(p => p.yours), built = studio.cat.palettes.filter(p => !p.yours);

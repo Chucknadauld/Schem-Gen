@@ -49,12 +49,16 @@ def _sample(field: AnyArray, idx: I64) -> AnyArray:
     return field[idx[:, 0], idx[:, 1], idx[:, 2]]
 
 
-def shadowed(solid: BoolArray, start: AnyArray, direction: AnyArray) -> BoolArray:
-    """(N,) True where a ray from `start` (dense-array coords) toward `direction` hits `solid`."""
+def shadowed(
+    solid: BoolArray, start: AnyArray, direction: AnyArray, max_dist: float | None = None
+) -> BoolArray:
+    """(N,) True where a ray from `start` (dense-array coords) toward `direction` hits `solid`
+    (within `max_dist` blocks when given)."""
     dims = np.asarray(solid.shape, dtype=np.float64)
     out = np.zeros(len(start), dtype=bool)
     d = np.asarray(direction, dtype=np.float64) * STEP
-    max_steps = int(np.ceil(np.linalg.norm(dims) / STEP)) + 1
+    reach = float(np.linalg.norm(dims)) if max_dist is None else float(max_dist)
+    max_steps = int(np.ceil(reach / STEP)) + 1
     for s0 in range(0, len(start), CHUNK):
         pos = np.asarray(start[s0 : s0 + CHUNK], dtype=np.float64).copy()
         live = np.arange(len(pos))
@@ -93,6 +97,21 @@ def surface_normal(occ: BoolArray, point: AnyArray) -> F32:
     return out
 
 
+def surface_frame(grid: VoxelGrid) -> tuple[BoolArray, F32, I64, AnyArray, BoolArray]:
+    """The solid body (padded by PAD), its blur, each voxel's place in them, the smoothed outward
+    surface direction per voxel (N,3) and where that direction is unreadable (a lone sliver)."""
+    solid = _solid(grid.dense_mask(pad=PAD))
+    blur: F32 = ndimage.gaussian_filter(solid.astype(np.float32), BLUR_SIGMA, mode="constant")
+    p: I64 = (grid.coords.astype(np.int64) - grid.bounds_min.astype(np.int64)) + PAD
+    grad = np.stack(
+        [_sample(blur, p + e) - _sample(blur, p - e) for e in np.eye(3, dtype=np.int64)], axis=1
+    ).astype(np.float64)
+    length = np.linalg.norm(grad, axis=1)
+    flat: BoolArray = length < 1e-6
+    normal = -grad / np.maximum(length, 1e-6)[:, None]
+    return solid, blur, p, normal, flat
+
+
 def shade(grid: VoxelGrid, params: dict[str, Any]) -> F32:
     """(N,) brightness factor per voxel (1 = fully lit)."""
     strength = float(np.clip(params.get("strength", 0.4), 0.0, 1.0))
@@ -100,15 +119,7 @@ def shade(grid: VoxelGrid, params: dict[str, Any]) -> F32:
     use_shadows = bool(params.get("shadows", True))
     L = light_direction(float(params.get("azimuth", -35.0)), float(params.get("elevation", 35.0)))
 
-    solid = _solid(grid.dense_mask(pad=PAD))
-    blur = ndimage.gaussian_filter(solid.astype(np.float32), BLUR_SIGMA, mode="constant")
-    p = (grid.coords.astype(np.int64) - grid.bounds_min.astype(np.int64)) + PAD
-    grad = np.stack(
-        [_sample(blur, p + e) - _sample(blur, p - e) for e in np.eye(3, dtype=np.int64)], axis=1
-    ).astype(np.float64)
-    length = np.linalg.norm(grad, axis=1)
-    flat = length < 1e-6
-    normal = -grad / np.maximum(length, 1e-6)[:, None]
+    solid, blur, p, normal, flat = surface_frame(grid)
     direct = np.clip(normal @ L.astype(np.float64), 0.0, 1.0)
     direct[flat] = 0.5  # no readable surface direction (a lone sliver): half lit
     if use_shadows and strength > 0:
