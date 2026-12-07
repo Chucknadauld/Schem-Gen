@@ -133,6 +133,7 @@ def block_registry() -> dict[str, BlockModifierFn]:
         "merge_rare": ops.merge_rare,
         "strip_unsupported": ops.strip_unsupported,
         "touch_up": ops.touch_up,
+        "line_inside": ops.line_inside,
         "script": ops.script,
     }
 

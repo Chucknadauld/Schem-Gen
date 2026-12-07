@@ -284,3 +284,38 @@ def touch_up(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
         blocks, palette, origin.astype(np.int32), bg.voxel_coords, bg.voxel_colours, list(bg.warnings)
     )
     return out.compact()
+
+
+def line_inside(bg: BlockGrid, params: dict[str, Any], ctx: Any) -> BlockGrid:
+    """`line_inside {block, layers}`: plate the inside of a hollow shell with `layers` (default 1)
+    layers of `block`, directly behind the shell, e.g. crying obsidian behind an obsidian skin.
+
+    The inside is what the shell encloses once gaps of a block or two are closed, so a shell with
+    small holes still gets lined; nothing is placed outside the model."""
+    from scipy import ndimage
+
+    raw = str(params.get("block") or params.get("value") or "").strip()
+    layers = max(1, int(params.get("layers", 1)))
+    if not raw or bg.count == 0:
+        return bg
+    block = namespace_block(raw)
+    if not _atlas_of(ctx).has(block):
+        bg.warnings.append(f"line_inside: {block} is not in the atlas, so the inside was not lined")
+        return bg
+    occ = np.pad(bg.blocks != 0, 2)
+    closed = ndimage.binary_closing(occ, iterations=2) | occ
+    inside = ndimage.binary_fill_holes(closed) & ~occ
+    six = ndimage.generate_binary_structure(3, 1)
+    grown = occ.copy()
+    for _ in range(layers):
+        grown = grown | (ndimage.binary_dilation(grown, structure=six) & inside)
+    plate = (grown & ~occ)[2:-2, 2:-2, 2:-2]
+    if not plate.any():
+        bg.warnings.append("line_inside: nothing enclosed to line (turn on Hollow, or the model is open)")
+        return bg
+    names = list(bg.palette)
+    if block not in names:
+        names.append(block)
+    blocks = bg.blocks.copy()
+    blocks[plate] = names.index(block)
+    return BlockGrid(blocks, names, bg.origin, bg.voxel_coords, bg.voxel_colours, list(bg.warnings))

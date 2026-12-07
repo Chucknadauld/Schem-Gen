@@ -4,11 +4,12 @@ import * as THREE from 'three';
 import { createStudio } from './shell.js';
 import { createPoseTab } from './pose.js';
 import { h, clear, put, clamp, api, toast, fail, button, icon, fmtInt, niceName, shortName, fullName, blockGrid, modal, askText, menu,
-  uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText, store } from './ui.js';
+  uploadFiles, openParts, pickFiles, numberBox, helpDot, copyText, store, blockField } from './ui.js';
 
 const BIAS_STEP = 0.02, BIAS_MAX = 0.3;
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 const LIGHT_PRESETS = [['Front left', -35, 35], ['Front', 0, 25], ['Front right', 35, 35], ['Side', -80, 20], ['Above', 0, 75], ['Rim light', 180, 25]];
+let innerField = null;   // the “Line the inside with” block picker
 let sel = new Set(), bias = {}, inspected = null, hovered = null;   // the palette being edited
 let grid = null, palSel = null, palSum = null, detail = null, dimsNote = null, sizesBtn = null, previewDlg = null;
 let toneNote = null, lastTone = false, autoNote = null, pad = null, sun = null, tab = null, picking = false;
@@ -135,6 +136,7 @@ function buildShape(pane, s) {
     f.group('Inside', () => [
       f.toggle({ key: 'hollow', label: 'Hollow: keep only the outer shell', help: 'Removes every block that cannot be seen from outside. The fewest blocks to gather and place.' }),
       f.toggle({ key: 'fill_interior', label: 'Fill the inside solid', help: 'Fills closed-off spaces inside the model with blocks. With Hollow also on you get one clean outer shell with nothing inside.' }),
+      innerRow(s),
     ], { auto: autoFor('inside') }),
     f.group('Advanced', () => [
       f.select({ key: 'algorithm', label: 'Surface method', help: 'How the model’s surface is turned into blocks. Standard suits almost everything.',
@@ -146,6 +148,11 @@ function buildShape(pane, s) {
 
 function hasCut(x) { return +x.cut_below > 0 || +x.cut_above > 0; }
 // Stored as a share of the height, so the cut stays at the knees when the size changes; shown in blocks.
+function innerRow(s) {   // one layer of a chosen block just inside the shell
+  innerField = blockField({ blocks: s.blocks, placeholder: 'None', allowNone: true, onChange: v => s.change({ inner_layer: v || '' }) });
+  return s.form.custom({ key: 'inner_layer', label: 'Line the inside with', el: innerField.el, show: v => innerField.set(v || ''),
+    help: 'One layer of this block right behind the outer shell, all the way round the inside (for example crying obsidian behind an obsidian skin). Works on a hollow build; small gaps in the shell are bridged. None = off.' });
+}
 function cutSlider(f, key, label, other, help) {
   const fld = { key, label, help, min: 0, max: 100, nmax: 10000, step: 1, unit: 'blocks', live: false, enabled: () => fullH > 0,
     view: v => Math.round(+v * fullH),

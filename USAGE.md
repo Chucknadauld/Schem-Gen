@@ -201,6 +201,8 @@ options with examples.
 
 **Colours**
 - `--colours N` — reduce the model to N colours before matching.
+- `--bmod line_inside:block=crying_obsidian` (`,layers=2` for more) — plate the inside of a hollow shell with one
+  layer of a block, right behind the outer shell (studio: Shape tab → Inside → “Line the inside with”).
 - `--good-lighting [AMOUNT]` — soft light from all around and above baked into the colours (step `good_light:amount=1`),
   so the shape shows from every side; `--light FROM,HEIGHT` is a single lamp instead.
 - `--vmod` — colour/voxel steps, repeatable, in order (`name:key=value,key=value`): `quantise:factor=32` (default),

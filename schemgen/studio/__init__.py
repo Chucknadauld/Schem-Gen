@@ -74,6 +74,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "lighting": False,
     "light_threshold": 1,
     "min_blocks": 0,
+    "inner_layer": "",  # block plating the inside of a hollow shell (block modifier `line_inside`)
     "colour_space": "rgb",
     "match": "auto",  # colour | brightness | auto (brightness for 2–3 block palettes)
     "balance": 0.0,
@@ -132,6 +133,8 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             continue
         if bname == "merge_rare":
             s["min_blocks"] = int(bparams.get("min_count", bparams.get("value", 0)))
+        elif bname == "line_inside":
+            s["inner_layer"] = str(bparams.get("block", bparams.get("value", "")))
     s["touchups"] = touchups_from(cfg)
     s.update(
         quantise=0.0,
@@ -231,6 +234,10 @@ def _has_stock(name: str, base: Config) -> bool:
         return False
 
 
+def _is_step(mod: Any, name: str) -> bool:
+    return mod == name or (isinstance(mod, dict) and name in mod)
+
+
 def _is_merge_rare(mod: Any) -> bool:
     return mod == "merge_rare" or (isinstance(mod, dict) and "merge_rare" in mod)
 
@@ -314,7 +321,11 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         mods.append(cut)
     cfg.voxel_modifiers = mods
     # "lowest block count": types the build would use fewer times than this are merged away
-    cfg.block_modifiers = [m for m in cfg.block_modifiers if not _is_merge_rare(m)]
+    cfg.block_modifiers = [
+        m for m in cfg.block_modifiers if not _is_merge_rare(m) and not _is_step(m, "line_inside")
+    ]
+    if str(s.get("inner_layer") or "").strip():
+        cfg.block_modifiers.insert(0, {"line_inside": {"block": namespace_block(str(s["inner_layer"]))}})
     if int(s.get("min_blocks", 0)) > 0:
         cfg.block_modifiers.append({"merge_rare": {"min_count": int(s["min_blocks"])}})
     cfg.block_modifiers = with_touchups(cfg.block_modifiers, s.get("touchups"))
