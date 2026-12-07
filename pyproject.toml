@@ -1,6 +1,6 @@
 [project]
 name = "schem-gen"
-version = "1.0.0"
+version = "1.1.0"
 description = "Schem Gen: 3D model -> Minecraft schematic pipeline (ObjToSchematic recreation)"
 readme = "README.md"
 license = { file = "LICENSE" }

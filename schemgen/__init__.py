@@ -14,7 +14,7 @@ or stage by stage::
     export_blocks(blocks, "model.litematic")
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from .assign import AssignSettings, assign_blocks
 from .atlas import Atlas, load_atlas
