@@ -121,6 +121,7 @@ def voxel_registry() -> dict[str, VoxelModifierFn]:
         "light": light.apply,
         "good_light": good_light.apply,
         "less_pink": skin.apply,
+        "less_yellow": skin.less_yellow,
         "noise": colour_ops.noise,
         "palette_snap": colour_ops.palette_snap,
         "kmeans": colour_ops.kmeans,

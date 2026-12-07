@@ -1,4 +1,5 @@
-"""`less_pink {amount}` — make skin tones less pink, leave every other colour alone.
+"""`less_pink {amount}` / `less_yellow {amount}` — make skin tones less pink (or less yellow),
+leave every other colour alone. `less_yellow` is the mirror image, described at `yellow_weight`.
 
 Only the hue moves, and only for skin-like colours whose hue sits on the pink side of natural
 skin: a hue between magenta-pink (290°) and the skin target (25°), at skin-like saturation
@@ -19,6 +20,7 @@ from ...voxelgrid import VoxelGrid
 
 TARGET = 25.0  # degrees: natural skin hue
 PINK_EDGE = 290.0  # hues from here round to TARGET count as "pink side"
+YELLOW_SPAN = 45.0  # hues from TARGET up to TARGET + this count as "yellow side"
 
 
 def _ramp(x: AnyArray, lo: float, hi: float) -> AnyArray:
@@ -62,14 +64,27 @@ def pink_weight(h: AnyArray, s: AnyArray, v: AnyArray) -> tuple[AnyArray, AnyArr
     return w_h * w_s * w_v, np.minimum(d, 0.0)
 
 
-def apply(grid: VoxelGrid, params: dict[str, Any], ctx: Any) -> VoxelGrid:
+def yellow_weight(h: AnyArray, s: AnyArray, v: AnyArray) -> tuple[AnyArray, AnyArray]:
+    """(weight 0..1 of being yellowish skin, signed hue distance to TARGET in degrees, ≥ 0).
+
+    Yellow skin sits between the target and about 70°; blonde and golden hair share those hues,
+    so the band is narrower than the pink one: saturation up to about 0.5 (hair is usually
+    stronger) and brightness from about 0.35 (brown hair is darker)."""
+    d = ((h - TARGET + 180.0) % 360.0) - 180.0  # positive = yellower than the target
+    w_h = np.where(d > 0, _ramp(d, 0.0, 4.0) * _ramp(d, YELLOW_SPAN, YELLOW_SPAN - 15.0), 0.0)
+    w_s = _ramp(s, 0.04, 0.1) * _ramp(s, 0.55, 0.42)
+    w_v = _ramp(v, 0.25, 0.4)
+    return w_h * w_s * w_v, np.maximum(d, 0.0)
+
+
+def _shift(grid: VoxelGrid, params: dict[str, Any], weight: Any) -> VoxelGrid:
     amount = float(np.clip(params.get("amount", params.get("value", 1.0)), 0.0, 1.0))
     if grid.count == 0 or amount <= 0:
         return grid
     cols = grid.colours.copy()
     rgb = np.clip(cols[:, :3].astype(np.float64), 0.0, 1.0)
     h, s, v = rgb_to_hsv(rgb)
-    w, d = pink_weight(h, s, v)
+    w, d = weight(h, s, v)
     moved = w > 0
     if not moved.any():
         return grid
@@ -77,3 +92,13 @@ def apply(grid: VoxelGrid, params: dict[str, Any], ctx: Any) -> VoxelGrid:
     out: F32 = hsv_to_rgb(new_h, s[moved], v[moved]).astype(np.float32)
     cols[moved, :3] = out
     return grid.replace(colours=cols)
+
+
+def apply(grid: VoxelGrid, params: dict[str, Any], ctx: Any) -> VoxelGrid:
+    """`less_pink`."""
+    return _shift(grid, params, pink_weight)
+
+
+def less_yellow(grid: VoxelGrid, params: dict[str, Any], ctx: Any) -> VoxelGrid:
+    """`less_yellow {amount}`: yellowish skin toward the same warm skin hue, hue only."""
+    return _shift(grid, params, yellow_weight)
