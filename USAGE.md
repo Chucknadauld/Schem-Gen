@@ -208,7 +208,7 @@ options with examples.
 - `--vmod` — colour/voxel steps, repeatable, in order (`name:key=value,key=value`): `quantise:factor=32` (default),
   `dither:mode=ordered,magnitude=32` (default), `adjust:brightness=0.1,contrast=1.2,saturation=1.3,gamma=1`,
   `auto_tone:strength=1` (dull/dark models brighter without washing out; `auto_levels` is the older plain stretch),
-  `good_light:amount=1`, `light:azimuth=-35,elevation=35,strength=0.4`, `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`,
+  `good_light:amount=1`, `less_pink:amount=1` (pinkish skin toward a warm skin hue; other colours untouched), `light:azimuth=-35,elevation=35,strength=0.4`, `noise:scale=0.1,magnitude=20`, `kmeans:clusters=16`, `median_cut:count=16`,
   `palette_snap:file=colours.txt`, `remap:from=#ff0000,to=#0000ff,influence=40`, `hollow_fill:mode=hollow|fill`,
   `cut:below=0.45,above=0` (cut off that share of the height: flat, cut face closed, broken-off bits removed;
   `cap=false` / `tidy=false` turn those off), `downsample:factor=2`, `crop:min=0,0,0,max=50,50,50`, `translate:offset=0,10,0`, `mirror:axis=x`,

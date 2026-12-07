@@ -56,6 +56,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "saturation": 1.0,
     "gamma": 1.0,
     "auto_tone": 0.0,  # 0 = off, up to 1 = the full correction (voxel modifier `auto_tone`)
+    "less_pink": 0.0,  # skin tones less pink, 0 = off (voxel modifier `less_pink`)
     "auto_levels": False,  # the older plain stretch, kept so old projects reopen as they were
     "good_light": 0.0,  # all-around studio lighting, 0 = off, 1 = full (voxel modifier `good_light`)
     "light": False,  # shine a lamp on the model (voxel modifier `light`)
@@ -145,6 +146,7 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
         auto_levels=False,
         light=False,
         good_light=0.0,
+        less_pink=0.0,
     )
     for mod in cfg.voxel_modifiers:
         try:
@@ -164,6 +166,8 @@ def settings_from_config(cfg: Config) -> dict[str, Any]:
             s["auto_tone"] = float(params.get("strength", 1.0))
         elif name == "auto_levels":
             s["auto_levels"] = True
+        elif name == "less_pink":
+            s["less_pink"] = float(params.get("amount", params.get("value", 1.0)))
         elif name == "good_light":
             s["good_light"] = float(params.get("amount", params.get("value", 1.0)))
         elif name == "light":
@@ -302,6 +306,8 @@ def settings_to_config(s: dict[str, Any], base: Config) -> Config:
         mods.append({"auto_tone": {"strength": float(s["auto_tone"])}})
     if s.get("auto_levels"):
         mods.append({"auto_levels": {}})
+    if float(s.get("less_pink", 0)) > 0:  # after tone: it fixes the hue of the final skin colour
+        mods.append({"less_pink": {"amount": float(s["less_pink"])}})
     adj = {
         k: float(s[k])
         for k, neutral in (("brightness", 0.0), ("contrast", 1.0), ("saturation", 1.0), ("gamma", 1.0))

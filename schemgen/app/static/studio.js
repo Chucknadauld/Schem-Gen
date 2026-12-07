@@ -185,6 +185,8 @@ function buildColour(pane, s) {
       f.slider({ key: 'auto_tone', label: 'Auto tone', min: 0, max: 100, step: 5, off: 0, view: v => Math.round(100 * v), model: v => v / 100, unit: '%',
         help: 'Fixes dull, dark or flat-looking models by itself: lifts dim middle tones a little and spreads the shadows and highlights, without turning skin white or changing any colour’s hue. 0 = off, 100% = the full fix. Shows below what it did to this model.' }),
       autoNote = h('div', { class: 'sub', hidden: true }),
+      f.slider({ key: 'less_pink', label: 'Less pink skin', min: 0, max: 100, step: 5, off: 0, view: v => Math.round(100 * v), model: v => v / 100, unit: '%',
+        help: 'Turns pinkish skin toward a natural warm skin tone. Only the hue of skin-like pinks changes: how light or dark the skin is stays, and every other colour (lips, red clothes, hair, background) is left alone. 0 = off.' }),
       f.toggle({ key: 'auto_levels', label: 'Old auto levels', visible: x => !!x.auto_levels,
         help: 'The old plain stretch this project was made with. It can wash skin out to white or do nothing at all. Turn it off and use Auto tone instead.' }),
     ], { note: 'These change the model’s own colours before blocks are matched to them.', auto: autoFor('adjust') }),
